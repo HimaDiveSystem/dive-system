@@ -278,27 +278,23 @@
           return `${parts[2].padStart(2,'0')}/${MN[parseInt(parts[1]) - 1]}/${parts[0]}`;
         };
 
-        // ✅ التعديل الجديد: جلب بيانات المستخدم من الجلسة
+        // ✅ جلب بيانات المستخدم من Session (المصدر الرسمي)
         let userID = '';
         let userName = '';
         let userBranch = '';
         
-        if (window.currentUser) {
-          userID = window.currentUser.id || '';
-          userName = window.currentUser.name || '';
-          userBranch = window.currentUser.branchName || '';
-        } else {
-          try {
-            const stored = localStorage.getItem('currentUser');
-            if (stored) {
-              const parsed = JSON.parse(stored);
-              const u = parsed.user || parsed;
-              userID = u.id || '';
-              userName = u.name || '';
-              userBranch = u.branchName || '';
-            }
-          } catch(e) {}
-        }
+        try {
+          const user = (typeof Session !== 'undefined' && Session.getUser) 
+            ? Session.getUser() 
+            : null;
+          if (user) {
+            userID = user.id || '';
+            userName = user.name || '';
+            userBranch = user.branchName || '';
+          }
+        } catch(e) {
+          console.warn('⚠️ GuidedPayments: فشل جلب بيانات المستخدم:', e);
+        }        
 
         // ✅ التصحيح: إرسال branchName و userName بدلاً من القيم الفارغة
         const payload = {
