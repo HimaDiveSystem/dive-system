@@ -48,80 +48,81 @@
     // ----------------------------------------------------------
     // 2️⃣ حفظ بيانات المستخدم
     // ----------------------------------------------------------
-    save(user) {
-      if (!user) {
-        console.warn('⚠️ Session.save: محاولة حفظ مستخدم فارغ');
-        return;
-      }
-      
-      try {
-        // ✅ 1. إعادة تعيين _redirecting
-        if (typeof _redirecting !== 'undefined') {
-          window._redirecting = false;
-        }
-        
-        // ✅ 2. مسح كل الجلسات القديمة أولاً
-        const oldKeys = Object.keys(localStorage).filter(key => 
-          key.startsWith('currentUser_') || 
-          key === 'currentUser' ||
-          key === 'activeSessionId'
-        );
-        oldKeys.forEach(key => {
-          console.log(`🗑️ حذف مفتاح قديم: ${key}`);
-          localStorage.removeItem(key);
-        });
-        
-        // ✅ 3. امسح sessionStorage القديم (لكن احتفظ بـ selectedBranch)
-        const savedBranch = sessionStorage.getItem('selectedBranch');
-        
-        sessionStorage.clear();
-        
-        // ✅ 4. إنشاء sessionId جديد
-        const sessionId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
-        sessionStorage.setItem('sessionId', sessionId);
-        
-        const permissions = user.permissions || [];
-        
-        const userWithMeta = {
-          ...user,
-          permissions: permissions,
-          sessionId: sessionId,
-          expiry: Date.now() + SESSION_CONFIG.DURATION
-        };
-        
-        // ✅ 5. تخزين في sessionStorage
-        sessionStorage.setItem('currentUser', JSON.stringify(userWithMeta));
-        sessionStorage.setItem('userPermissions', JSON.stringify(permissions));
-        sessionStorage.setItem('userType', userWithMeta.type || '');
-        sessionStorage.setItem('userId', userWithMeta.id || '');
-        sessionStorage.setItem('userName', userWithMeta.name || '');
-        sessionStorage.setItem('centerName', userWithMeta.centerName || '');
-        sessionStorage.setItem('branchId', userWithMeta.branchId || '');
-        
-        // ✅ استعد الفرع إذا كان موجوداً
-        if (savedBranch) {
-          sessionStorage.setItem('selectedBranch', savedBranch);
-        }
-        
-        // ✅ 6. تخزين في localStorage (بمفتاح sessionId فقط)
-        const dataToStore = {
-          user: userWithMeta,
-          expiry: Date.now() + SESSION_CONFIG.DURATION,
-          sessionId: sessionId
-        };
-        localStorage.setItem('currentUser_' + sessionId, JSON.stringify(dataToStore));
-        localStorage.setItem('activeSessionId', sessionId);
-        localStorage.setItem('userPermissions', JSON.stringify(permissions));
-        
-        console.log('✅ Session.save() - تم حفظ المستخدم:', userWithMeta.name);
-        console.log('   📌 النوع:', userWithMeta.type);
-        console.log('   📋 الصلاحيات:', permissions.length, 'صلاحية');
-        console.log('   🆔 sessionId:', sessionId);
-        
-      } catch(e) {
-        console.error('❌ Session.save() error:', e);
-      }
-    },
+  save(user) {
+  if (!user) {
+    console.warn('⚠️ Session.save: محاولة حفظ مستخدم فارغ');
+    return;
+  }
+  
+  try {
+    if (typeof _redirecting !== 'undefined') {
+      window._redirecting = false;
+    }
+    
+    const oldKeys = Object.keys(localStorage).filter(key => 
+      key.startsWith('currentUser_') || 
+      key === 'currentUser' ||
+      key === 'activeSessionId'
+    );
+    oldKeys.forEach(key => {
+      localStorage.removeItem(key);
+    });
+    
+    const savedBranch = sessionStorage.getItem('selectedBranch');
+    sessionStorage.clear();
+    
+    // ✅ ✅ ✅ الإصلاح: استخدم sessionId من user (إذا وُجد) — لا تُنشئ واحداً جديداً
+    let sessionId = user.sessionId;
+    
+    if (!sessionId) {
+      // ✅ Fallback: إذا لم يُرسل sessionId من الخادم، أنشئ واحداً
+      // لكن هذا يعني أن الجلسة لن تعمل مع verifySession
+      console.warn('⚠️ Session.save: user.sessionId مفقود — إنشاء sessionId محلي');
+      sessionId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
+    }
+    
+    sessionStorage.setItem('sessionId', sessionId);
+    
+    const permissions = user.permissions || [];
+    
+    const userWithMeta = {
+      ...user,
+      permissions: permissions,
+      sessionId: sessionId,   // ✅ يستخدم sessionId من الخادم
+      expiry: user.expiry || (Date.now() + SESSION_CONFIG.DURATION)
+    };
+    
+    sessionStorage.setItem('currentUser', JSON.stringify(userWithMeta));
+    sessionStorage.setItem('userPermissions', JSON.stringify(permissions));
+    sessionStorage.setItem('userType', userWithMeta.type || '');
+    sessionStorage.setItem('userId', userWithMeta.id || '');
+    sessionStorage.setItem('userName', userWithMeta.name || '');
+    sessionStorage.setItem('centerName', userWithMeta.centerName || '');
+    sessionStorage.setItem('branchId', userWithMeta.branchId || '');
+    
+    if (savedBranch) {
+      sessionStorage.setItem('selectedBranch', savedBranch);
+    }
+    
+    const dataToStore = {
+      user: userWithMeta,
+      expiry: Date.now() + SESSION_CONFIG.DURATION,
+      sessionId: sessionId
+    };
+    localStorage.setItem('currentUser_' + sessionId, JSON.stringify(dataToStore));
+    localStorage.setItem('activeSessionId', sessionId);
+    localStorage.setItem('userPermissions', JSON.stringify(permissions));
+    
+    console.log('✅ Session.save() - تم حفظ المستخدم:', userWithMeta.name);
+    console.log('   📌 النوع:', userWithMeta.type);
+    console.log('   📋 الصلاحيات:', permissions.length, 'صلاحية');
+    console.log('   🆔 sessionId:', sessionId);
+    console.log('   ✅ sessionId من الخادم:', !!user.sessionId);
+    
+  } catch(e) {
+    console.error('❌ Session.save() error:', e);
+  }
+},
     
     // ----------------------------------------------------------
     // 3️⃣ جلب بيانات المستخدم الحالي
