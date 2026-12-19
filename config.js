@@ -181,13 +181,21 @@ function callGAS(action, params = {}, retries = 2) {
       user = (typeof Session !== 'undefined' && Session.getUser) ? Session.getUser() : null;
     } catch(e) {}
     
-    const finalParams = { ...params };
-    if (user && user.centerName && !finalParams.centerName) {
-      finalParams.centerName = user.centerName;
-    }
-    if (user && user.centerId && !finalParams.centerId) {
-      finalParams.centerId = user.centerId;
-    }
+   const finalParams = { ...params };
+if (user && user.centerName && !finalParams.centerName) {
+  finalParams.centerName = user.centerName;
+}
+if (user && user.centerId && !finalParams.centerId) {
+  finalParams.centerId = user.centerId;
+}
+
+// ✅ ✅ ✅ إضافة userId + sessionId تلقائياً
+if (user && user.id && !finalParams.userId) {
+  finalParams.userId = user.id;
+}
+if (user && user.sessionId && !finalParams.sessionId) {
+  finalParams.sessionId = user.sessionId;
+}
     
     // ✅ بناء URL
     const callbackName = 'cb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 10);
