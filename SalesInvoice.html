@@ -347,31 +347,47 @@ function setCachedList(key, list) {
 
 // ========== Core gas() ==========
 async function postToGAS(action, data = {}) {
-  // ✅ إضافة userId + sessionId تلقائياً (إذا وُجد مستخدم)
-  const user = currentUser || (typeof Session !== 'undefined' && Session.getUser ? Session.getUser() : null);
-  
-  const payload = {
-    ...data,
-    action: action
-  };
-  
-  if (user && user.id && !payload.userId) {
-    payload.userId = user.id;
-  }
-  if (user && user.sessionId && !payload.sessionId) {
-    payload.sessionId = user.sessionId;
-  }
-  
-  const response = await fetch(GAS, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload),
-    redirect: 'follow'
-  });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return await response.json();
-}
+  try {
+    const user = (typeof currentUser !== 'undefined' && currentUser)
+      ? currentUser
+      : (typeof Session !== 'undefined' && Session.getUser ? Session.getUser() : null);
 
+    const payload = { ...data, action: action };
+
+    if (user && user.id && !payload.userId) {
+      payload.userId = user.id;
+    }
+    if (user && user.sessionId && !payload.sessionId) {
+      payload.sessionId = user.sessionId;
+    }
+    if (user && user.centerName && !payload.centerName) {
+      payload.centerName = user.centerName;
+    }
+    if (user && user.centerId && !payload.centerId) {
+      payload.centerId = user.centerId;
+    }
+
+    const response = await fetch(GAS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow'
+    });
+
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const json = await response.json();
+
+    if (json && json.success === false &&
+        (json.reason === 'missing_credentials' || json.reason === 'expired_session' || json.reason === 'invalid_session')) {
+      console.warn('⚠️ postToGAS: جلسة غير صالحة —', json.message);
+    }
+
+    return json;
+  } catch (err) {
+    console.error('❌ postToGAS [' + action + '] error:', err);
+    throw err;
+  }
+}
 function gas(action, params = {}) {
   return postToGAS(action, params);
 }
@@ -716,24 +732,33 @@ function showPDFsModal(links) {
 async function shareInvoiceWhatsApp(voucherNo) {
   try {
     showPDFOv('📱 Preparing WhatsApp...');
-    // في shareInvoiceWhatsApp
-const invoice = await gas('getInvoiceByVoucher', { 
-  voucherNo, 
-  centerName: currentUser?.centerName,
-  contactNo: data.contactNo || ''   // ✅ أضف هذا
-});
-    if (!invoice?.success) { hidePDFOv(); showAlert('❌ Invoice not found', '❌'); return; }
-    
+
+    const invoice = await gas('getInvoiceByVoucher', {
+      voucherNo,
+      centerName: currentUser?.centerName
+    });
+
+    if (!invoice?.success) {
+      hidePDFOv();
+      showAlert('❌ Invoice not found', '❌');
+      return;
+    }
+
     const data = invoice.invoice;
     const centerName = data.centerName || 'Our Diving Center';
+
     let phone = (data.contactNo || '').replace(/[^0-9+]/g, '');
     if (phone.startsWith('0')) phone = '20' + phone.substring(1);
     if (!phone.startsWith('+')) phone = '+' + phone;
-    if (!phone || phone === '+') { hidePDFOv(); showAlert('❌ No phone number found', '❌'); return; }
-    
+    if (!phone || phone === '+') {
+      hidePDFOv();
+      showAlert('❌ No phone number found', '❌');
+      return;
+    }
+
     const pdfUrl = data.invoicePdf || '';
     const pdfLink = pdfUrl ? `%0A%0A📄 *Invoice PDF:* ${pdfUrl}` : '';
-    
+
     const message =
       `Dear ${data.guestName || 'Guest'},%0A%0A` +
       `Thank you for booking with ${centerName}.%0A%0A` +
@@ -746,14 +771,16 @@ const invoice = await gas('getInvoiceByVoucher', {
       `Sales Rep: ${data.salesName || ''}%0A` +
       `${pdfLink}%0A%0A` +
       `We look forward to welcoming you soon! 🙏`;
-    
+
     const waAppUrl = `whatsapp://send?phone=${phone}&text=${message}`;
     const waWebUrl = `https://wa.me/${phone}?text=${message}`;
     hidePDFOv();
-    
+
     if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
       window.location.href = waAppUrl;
-      setTimeout(() => { if (!document.hidden) window.location.href = waWebUrl; }, 2000);
+      setTimeout(() => {
+        if (!document.hidden) window.location.href = waWebUrl;
+      }, 2000);
     } else {
       window.open(waWebUrl, '_blank');
     }
