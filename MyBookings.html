@@ -694,7 +694,40 @@ let currentUser = null, allInv = [], filtInv = [];
 let curStatus = 'all', pg = 1, PS = 20;
 let sortCol = 'activeDate', sortDir = 'asc';
 let ftimer = null;
-
+// ═══════════════════════════════════════════════════════════════════
+// 🔧 ضمان وجود showToast في window (للاستخدام من onclick)
+// ═══════════════════════════════════════════════════════════════════
+if (typeof window.showToast !== 'function') {
+  window.showToast = function(message, type = 'info', duration = 3000) {
+    try {
+      const existing = document.getElementById('_mbToast');
+      if (existing) existing.remove();
+      const toast = document.createElement('div');
+      toast.id = '_mbToast';
+      toast.style.cssText = `
+        position: fixed; bottom: 30px; left: 50%;
+        transform: translateX(-50%) translateY(100px);
+        background: ${type === 'error' ? '#dc2626' : type === 'success' ? '#16a34a' : '#0f1f3d'};
+        color: white; padding: 12px 24px; border-radius: 30px;
+        font-size: 14px; font-weight: 700; font-family: 'Cairo', sans-serif;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 99999;
+        opacity: 0; transition: all 0.3s ease; max-width: 90vw;
+        text-align: center; pointer-events: none;
+      `;
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.style.transform = 'translateX(-50%) translateY(0)';
+        toast.style.opacity = '1';
+      });
+      setTimeout(() => {
+        toast.style.transform = 'translateX(-50%) translateY(100px)';
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, duration);
+    } catch(e) { console.error('showToast error:', e); }
+  };
+}
 // ============================================================
 // ✅ التحقق من صحة الجلسة (مثل الملفات الأخرى)
 // ============================================================
@@ -1202,7 +1235,7 @@ function renderTable() {
   h += '<tbody>';
   for (let inv of pdata) {
    // ✅ زر PDF ذكي (يعرض أو ينشئ)
-const pdf = `<button onclick="handlePDFView('${inv.voucherNo || inv.voucherNo}')" style="display:inline-block; background:#ea580c; color:white; padding:4px 8px; border-radius:20px; border:none; text-decoration:none; font-size:10px; font-weight:bold; cursor:pointer;">📄 PDF</button>`;    
+const pdf = `<button class="pdf-btn" data-voucher="${inv.voucherNo || inv.voucherNo}" style="display:inline-block; background:#ea580c; color:white; padding:4px 8px; border-radius:20px; border:none; text-decoration:none; font-size:10px; font-weight:bold; cursor:pointer;">📄 PDF</button>`;
     h += '<tr style="border-bottom:1px solid #eef2f9;">';
     h += `<td style="padding:6px 5px;">${fmtRest(inv)}</td>`;
     h += `<td style="padding:6px 5px;">${inv.voucherNo || ''}</td>`;
@@ -1238,6 +1271,16 @@ const pdf = `<button onclick="handlePDFView('${inv.voucherNo || inv.voucherNo}')
   h += '</tbody></table></div>';
   
   cont.innerHTML = h;
+// ✅ ربط أزرار PDF بعد الرسم
+cont.querySelectorAll('.pdf-btn').forEach(btn => {
+  btn.addEventListener('click', function(e) {
+    e.preventDefault();
+    const voucherNo = this.dataset.voucher;
+    if (voucherNo && typeof handlePDFView === 'function') {
+      handlePDFView(voucherNo);
+    }
+  });
+});  
   renderPag();
 }
 
@@ -1395,6 +1438,9 @@ function showToast(message, type = 'info', duration = 3000) {
   // ═══════════════════════════════════════════════════════════════════
 // 📄 دوال عرض وإعادة إنشاء الـ PDF بذكاء
 // ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// 📄 دوال عرض وإعادة إنشاء الـ PDF بذكاء — النسخة النهائية
+// ═══════════════════════════════════════════════════════════════════
 async function handlePDFView(voucherNo) {
   let invoice = filtInv.find(i => (i.voucherNo || i.VoucherNo) === voucherNo) 
              || allInv.find(i => (i.voucherNo || i.VoucherNo) === voucherNo);
@@ -1407,22 +1453,31 @@ async function handlePDFView(voucherNo) {
   const existingLink = invoice.invoicePdf || invoice.Invoice_PDF || invoice.pdfLink || '';
   const user = (typeof Session !== 'undefined' && Session.getUser) ? Session.getUser() : currentUser;
 
+  // Helper: استدعاء showToast بأمان
+  const notify = (msg, type) => {
+    if (typeof window.showToast === 'function') {
+      window.showToast(msg, type);
+    } else {
+      console.warn('⚠️ showToast غير متاح:', msg);
+    }
+  };
+
   // 1. إذا لم يكن هناك رابط -> إنشاء جديد
   if (!existingLink || !existingLink.startsWith('http')) {
-    showToast('⏳ جاري إنشاء ملف PDF...', 'info');
+    notify('⏳ جاري إنشاء ملف PDF...', 'info');
     await requestRegeneratePDF(voucherNo, user, invoice);
     return;
   }
 
   // 2. إذا كان هناك رابط -> فحصه أولاً
-  showToast('⏳ جاري التحقق من الملف...', 'info');
+  notify('⏳ جاري التحقق من الملف...', 'info');
   try {
     const checkResult = await callGAS('checkFileExists', { fileUrl: existingLink });
     
     if (checkResult && checkResult.exists) {
       window.open(existingLink, '_blank'); // الملف موجود، افتحه
     } else {
-      showToast('⚠️ الملف محذوف، جاري إنشاء نسخة جديدة...', 'info');
+      notify('⚠️ الملف محذوف، جاري إنشاء نسخة جديدة...', 'info');
       await requestRegeneratePDF(voucherNo, user, invoice); // الملف محذوف، أنشئه
     }
   } catch (e) {
@@ -1430,8 +1485,17 @@ async function handlePDFView(voucherNo) {
     await requestRegeneratePDF(voucherNo, user, invoice);
   }
 }
-  
+
 async function requestRegeneratePDF(voucherNo, user, invoice) {
+  // Helper: استدعاء showToast بأمان
+  const notify = (msg, type) => {
+    if (typeof window.showToast === 'function') {
+      window.showToast(msg, type);
+    } else {
+      console.warn('⚠️ showToast غير متاح:', msg);
+    }
+  };
+
   try {
     const result = await callGAS('regenerateInvoicePDF', {
       voucherNo: voucherNo,
@@ -1445,16 +1509,16 @@ async function requestRegeneratePDF(voucherNo, user, invoice) {
       
       // فتح الملف الجديد
       window.open(result.url, '_blank');
-      showToast('✅ تم إنشاء PDF بنجاح', 'success');
+      notify('✅ تم إنشاء PDF بنجاح', 'success');
       
       // إعادة رسم الجدول لتحديث حالة الزر
       if (typeof renderTable === 'function') renderTable(); 
     } else {
-      showToast('❌ فشل إنشاء PDF: ' + (result?.message || 'خطأ غير معروف'), 'error');
+      notify('❌ فشل إنشاء PDF: ' + (result?.message || 'خطأ غير معروف'), 'error');
     }
   } catch (e) {
     console.error('❌ requestRegeneratePDF error:', e);
-    showToast('❌ خطأ: ' + e.message, 'error');
+    notify('❌ خطأ: ' + e.message, 'error');
   }
 }
 </script>
