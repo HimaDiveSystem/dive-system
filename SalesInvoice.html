@@ -1419,12 +1419,25 @@ const saveResult = await gasWithSig('saveInvoice', formData);
     const signatureUrlFromServer = saveResult.signatureUrl || '';
     
     showPDFOv('📄 Generating PDF...');
-    const pdfResult = await gas('saveAndGenerateSinglePDF_New', {
-      voucherNo: voucherNo,
-      prices: JSON.stringify(prices),
-      signatureUrl: signatureUrlFromServer || '',
-      centerName: currentUser?.centerName
-    });
+
+// 🔍 DEBUG
+console.log('🔍 DEBUG - Before saveAndGenerateSinglePDF_New:', {
+  voucherNo: voucherNo,
+  centerName: currentUser?.centerName,
+  branchName: currentUser?.branchName,
+  centerId: currentUser?.centerId,
+  currentUser: currentUser,
+  pricesLength: prices.length
+});
+
+const pdfResult = await gas('saveAndGenerateSinglePDF_New', {
+  voucherNo: voucherNo,
+  prices: JSON.stringify(prices),
+  signatureUrl: signatureUrlFromServer || '',
+  centerName: currentUser?.centerName
+});
+
+console.log('🔍 DEBUG - pdfResult:', pdfResult);
     hidePDFOv();
     
     if (!pdfResult?.success) {
@@ -1455,25 +1468,54 @@ async function newBooking() {
     const formData = await validate();
     if (!formData) { hidePDFOv(); setBtns(false); return; }
     const prices = formData.pricesArray || [];
+    
+    // ✅ حفظ الفاتورة
     const saveResult = await gasWithSig('saveInvoice', formData);
     if (!saveResult?.success) throw new Error(saveResult?.message || 'Save failed');
     const voucherNo = saveResult.voucherNo;
+    const signatureUrlFromServer = saveResult.signatureUrl || '';
+    
+    // ✅ التحقق من centerName قبل توليد PDF
+    const centerName = currentUser?.centerName || formData.centerName || '';
+    if (!centerName) {
+      hidePDFOv();
+      showAlert('⚠️ Center name is missing — cannot generate PDF', '⚠️');
+      return;
+    }
+    
+    // 🔍 DEBUG
+    console.log('🔍 DEBUG - newBooking - Before PDF:', {
+      voucherNo: voucherNo,
+      centerName: centerName,
+      signatureUrl: signatureUrlFromServer,
+      currentUserCenter: currentUser?.centerName
+    });
+    
     showPDFOv('📄 Generating PDF...');
-    const pdfResult = await gas('saveAndGenerateSinglePDF_New', { voucherNo, prices: JSON.stringify(prices) });
+    const pdfResult = await gas('saveAndGenerateSinglePDF_New', {
+      voucherNo: voucherNo,
+      prices: JSON.stringify(prices),
+      signatureUrl: signatureUrlFromServer || '',
+      centerName: centerName
+    });
+    
+    console.log('🔍 DEBUG - newBooking - pdfResult:', pdfResult);
+    
     hidePDFOv();
     if (pdfResult?.success) {
       sessionVouchers.push({ voucherNo, url: pdfResult.url });
       updateSessionBadge();
       clearFormPartial();
       showAlert(`✅ Saved ${voucherNo}\n${sessionVouchers.length} booking(s) in session`, '✅');
-    } else { showAlert('Saved but PDF failed', '⚠️'); }
+    } else {
+      showAlert('Saved but PDF failed: ' + (pdfResult?.message || ''), '⚠️');
+    }
   } catch (err) {
     console.error('❌ Error:', err);
     hidePDFOv();
     showAlert('Error: ' + err.message, '❌');
   } finally { setBtns(false); }
 }
-
 // ========== Clear Form ==========
 function clearFormFull() {
   signatureData = null;
