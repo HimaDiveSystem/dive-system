@@ -123,30 +123,66 @@ const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov',
   // ============================================================
 // ✅ دالة الاتصال الموحدة (مثل الملفات الأخرى)
 // ============================================================
-async function gas(action, params = {}) {
-  try {
+function gas(action, params = {}) {
+  return new Promise((resolve, reject) => {
+    const user = (typeof Session !== 'undefined' && Session.getUser)
+      ? Session.getUser()
+      : (typeof currentUser !== 'undefined' ? currentUser : null);
+
+    const finalParams = { ...params };
+
+    if (user) {
+      if (user.centerName && !finalParams.centerName) finalParams.centerName = user.centerName;
+      if (user.centerId && !finalParams.centerId)     finalParams.centerId   = user.centerId;
+      if (user.id && !finalParams.userId)             finalParams.userId     = user.id;
+      if (user.sessionId && !finalParams.sessionId)   finalParams.sessionId  = user.sessionId;
+    }
+
+    const callbackName = 'cb_' +
+      Date.now() + '_' +
+      Math.random().toString(36).substring(2, 15) + '_' +
+      Math.random().toString(36).substring(2, 15);
+
     const url = new URL(CONFIG.GAS_URL);
     url.searchParams.set('action', action);
-    
-    // إضافة centerId و centerName من المستخدم الحالي
-    if (currentUser) {
-      if (!params.centerId && currentUser.centerId) params.centerId = currentUser.centerId;
-      if (!params.centerName && currentUser.centerName) params.centerName = currentUser.centerName;
-    }
-    
-    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v ?? '')));
-    
-    const response = await fetch(url.toString(), { mode: 'cors' });
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-    
-    const result = await response.json();
-    console.log(`📡 gas("${action}") ->`, result);
-    return result;
-    
-  } catch(e) {
-    console.error(`❌ gas("${action}") error:`, e);
-    throw e;
-  }
+    url.searchParams.set('callback', callbackName);
+    url.searchParams.set('_t', Date.now() + '_' + Math.random());
+
+    Object.keys(finalParams).forEach(key => {
+      const v = finalParams[key];
+      if (v !== undefined && v !== null && v !== '') {
+        url.searchParams.set(key, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      }
+    });
+
+    let script = null;
+
+    const timeoutId = setTimeout(() => {
+      if (window[callbackName]) {
+        delete window[callbackName];
+        if (script && script.parentNode) script.parentNode.removeChild(script);
+        reject(new Error('Timeout for: ' + action));
+      }
+    }, 120000);
+
+    window[callbackName] = function(data) {
+      clearTimeout(timeoutId);
+      delete window[callbackName];
+      if (script && script.parentNode) script.parentNode.removeChild(script);
+      resolve(data);
+    };
+
+    script = document.createElement('script');
+    script.src = url.toString();
+    script.onerror = function() {
+      clearTimeout(timeoutId);
+      delete window[callbackName];
+      if (script && script.parentNode) script.parentNode.removeChild(script);
+      reject(new Error('JSONP request failed for: ' + action));
+    };
+
+    document.body.appendChild(script);
+  });
 }
 // ✅ تعريف المتغيرات العامة
 let currentUser = null;
