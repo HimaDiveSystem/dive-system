@@ -2637,41 +2637,53 @@ setTimeout(async () => {
 // 📄 دوال عرض وإعادة إنشاء الـ PDF بذكاء
 // ═══════════════════════════════════════════════════════════════════
 async function handlePDFView(voucherNo) {
-  let invoice = filtInv.find(i => (i.VoucherNo || i.voucherNo) === voucherNo) 
-             || allInv.find(i => (i.VoucherNo || i.voucherNo) === voucherNo);
-             
-  if (!invoice) { 
-    showToast('❌ الفاتورة غير موجودة', 'error'); 
-    return; 
-  }
+  const invoice = filtInv.find(i => (i.VoucherNo || i.voucherNo) === voucherNo)
+               || allInv.find(i => (i.VoucherNo || i.voucherNo) === voucherNo);
+  if (!invoice) { showAlert('❌ الفاتورة غير موجودة', '⚠️'); return; }
 
   const existingLink = invoice.invoicePdf || invoice.Invoice_PDF || invoice.pdfLink || '';
-  const user = Session.getUser();
-
-  // 1. إذا لم يكن هناك رابط -> إنشاء جديد
   if (!existingLink || !existingLink.startsWith('http')) {
     showToast('⏳ جاري إنشاء ملف PDF...', 'info');
-    await requestRegeneratePDF(voucherNo, user, invoice);
+    await requestRegeneratePDF(voucherNo, invoice);
     return;
   }
 
-  // 2. إذا كان هناك رابط -> فحصه أولاً
   showToast('⏳ جاري التحقق من الملف...', 'info');
   try {
     const checkResult = await gas('checkFileExists', { fileUrl: existingLink });
-    
     if (checkResult && checkResult.exists) {
-      window.open(existingLink, '_blank'); // الملف موجود، افتحه
+      window.open(existingLink, '_blank');
     } else {
       showToast('⚠️ الملف محذوف، جاري إنشاء نسخة جديدة...', 'info');
-      await requestRegeneratePDF(voucherNo, user, invoice); // الملف محذوف، أنشئه
+      await requestRegeneratePDF(voucherNo, invoice);
     }
   } catch (e) {
-    // في حال فشل الفحص، جرب إنشاءه احتياطياً
-    await requestRegeneratePDF(voucherNo, user, invoice);
+    await requestRegeneratePDF(voucherNo, invoice);
   }
 }
 
+async function requestRegeneratePDF(voucherNo, invoice) {
+  try {
+    const user = (typeof Session !== 'undefined' && Session.getUser) ? Session.getUser() : currentUser;
+    const result = await gas('regenerateInvoicePDF', {
+      voucherNo: voucherNo,
+      centerName: user?.centerName || currentUser?.centerName || ''
+    });
+
+    if (result?.success && result.url) {
+      invoice.invoicePdf = result.url;
+      invoice.Invoice_PDF = result.url;
+      window.open(result.url, '_blank');
+      showToast('✅ تم إنشاء PDF بنجاح', 'success');
+      if (typeof renderTable === 'function') renderTable();
+    } else {
+      showToast('❌ فشل إنشاء PDF: ' + (result?.message || 'خطأ غير معروف'), 'error');
+    }
+  } catch (e) {
+    console.error('❌ requestRegeneratePDF error:', e);
+    showToast('❌ خطأ: ' + e.message, 'error');
+  }
+}
 async function requestRegeneratePDF(voucherNo, user, invoice) {
   try {
     const result = await gas('regenerateInvoicePDF', {
