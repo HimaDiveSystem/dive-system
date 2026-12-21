@@ -88,6 +88,7 @@ const CACHEABLE_ACTIONS = [
   'getCenterCommissionSettings',
   'getDashboardStats',
   'getDashboardBootstrap'
+  'getMonthBudgetDetails',
 ];
 
 const CLIENT_CACHE_TTL = 5 * 60 * 1000;
