@@ -87,8 +87,8 @@ const CACHEABLE_ACTIONS = [
   'getAllJobTitles',
   'getCenterCommissionSettings',
   'getDashboardStats',
-  'getDashboardBootstrap'
-  'getMonthBudgetDetails',
+  'getDashboardBootstrap',
+  'getMonthBudgetDetails'
 ];
 
 const CLIENT_CACHE_TTL = 5 * 60 * 1000;
