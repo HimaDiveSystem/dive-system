@@ -355,51 +355,75 @@ let currentDestination = 'dashboard';
 // ============================================================
 // ✅ دالة jsonp
 // ============================================================
+function getSyncedUser() {
+  const u = (typeof Session !== 'undefined' && Session.getUser) ? Session.getUser() : currentUser;
+  if (u) {
+    currentUser = u;
+    window.currentUser = u;
+  }
+  return currentUser;
+}
+
 function jsonp(action, params = {}) {
   return new Promise((resolve, reject) => {
+    const user = getSyncedUser();
     const callbackName = 'cb_' + Date.now() + '_' + Math.floor(Math.random() * 99999);
-    params.action = action;
-    params.callback = callbackName;
-    
-    if (currentUser) {
-      if (!params.centerId && currentUser.centerId) params.centerId = currentUser.centerId;
-      if (!params.centerName && currentUser.centerName) params.centerName = currentUser.centerName;
-      if (!params.userType && currentUser.type) params.userType = currentUser.type;
-      if (!params.userBranch) {
-        params.userBranch = currentUser.branchName || currentUser.branchId || '';
-      }
-      // ✅ تمرير userId و sessionId للتحقق من الجلسة
-      if (!params.userId && currentUser.id) params.userId = currentUser.id;
-      if (!params.sessionId && currentUser.sessionId) params.sessionId = currentUser.sessionId;
+
+    const payload = {
+      ...params,
+      action,
+      callback: callbackName
+    };
+
+    if (user) {
+      if (!payload.centerId && user.centerId) payload.centerId = user.centerId;
+      if (!payload.centerName && user.centerName) payload.centerName = user.centerName;
+      if (!payload.userType && user.type) payload.userType = user.type;
+      if (!payload.userBranch) payload.userBranch = user.branchName || user.branchId || '';
+      if (!payload.userId && user.id) payload.userId = user.id;
+      if (!payload.sessionId && user.sessionId) payload.sessionId = user.sessionId;
     }
-    
-    const queryString = Object.entries(params)
-      .filter(([k, v]) => v !== undefined && v !== null)
-      .map(([k, v]) => k + '=' + encodeURIComponent(String(v ?? '')))
+
+    const queryString = Object.entries(payload)
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join('&');
-        
+
     const script = document.createElement('script');
-    const timeout = setTimeout(() => {
+    let done = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
       delete window[callbackName];
       script.remove();
+    };
+
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
       reject(new Error('انتهت المهلة'));
     }, 60000);
-    
+
     window[callbackName] = (data) => {
-      clearTimeout(timeout);
-      delete window[callbackName];
-      script.remove();
+      if (done) return;
+      done = true;
+      cleanup();
+      if (data && data.success === false && data.reason === 'missing_credentials') {
+        reject(new Error(data.message || 'يجب تسجيل الدخول أولاً'));
+        return;
+      }
       resolve(data);
     };
-    
+
     script.onerror = () => {
-      clearTimeout(timeout);
-      delete window[callbackName];
-      script.remove();
+      if (done) return;
+      done = true;
+      cleanup();
       reject(new Error('خطأ في الاتصال بالخادم'));
     };
-    
-    script.src = CONFIG.GAS_URL + '?' + queryString;
+
+    script.src = `${CONFIG.GAS_URL}?${queryString}`;
     document.head.appendChild(script);
   });
 }
