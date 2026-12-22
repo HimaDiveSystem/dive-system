@@ -678,124 +678,62 @@ function closeCustomerSelect() {
 // 👤 openEmployeeAttendance — سجل حضور موظف آخر
 // ═══════════════════════════════════════════════════════════════════
 async function openEmployeeAttendance() {
+  const btn = document.querySelector('[onclick="openEmployeeAttendance()"]');
+  if (btn?.disabled) return;
+  const oldText = btn?.innerHTML;
+  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ جاري التحميل...'; }
+
   try {
-    if (!currentUser) currentUser = Session.getUser();
-    if (!currentUser) {
-      showAlert('يرجى تسجيل الدخول أولاً');
-      return;
-    }
-    
-    console.log("===== سجل حضور موظف آخر =====");
-    console.log("المستخدم:", currentUser.name, "| الفرع:", currentUser.branchName);
-    
-    // ✅ ✅ ✅ استخدام getEmployeesByCenter (يُرجع serial)
-    const allEmployees = await jsonp('getEmployeesByCenter', {
+    currentUser = currentUser || Session.getUser();
+    const res = await jsonp('getEmployeesByCenter', {
       centerId: currentUser.centerId,
       centerName: currentUser.centerName
     });
-    
-    const empList = Array.isArray(allEmployees) ? allEmployees : [];
-    console.log("📊 إجمالي الموظفين:", empList.length);
-    
-    // ═══════════════════════════════════════════════════════════════
-    // ✅ ✅ ✅ الفلترة الصارمة:
-    //   1. استبعاد Admin, Owner, Customer, Supplier
-    //   2. استبعاد من ليس له راتب (مرتب فقط / مرتب+عمولة)
-    //   3. فلترة الفرع للمحاسب
-    // ═══════════════════════════════════════════════════════════════
-    
-    const filtered = empList.filter(emp => {
-      // ✅ 1. استبعاد الأنواع غير المرغوبة
-      const userType = (emp.type || '').trim();
-      if (['Admin', 'Owner', 'Customer', 'Supplier'].includes(userType)) {
-        return false;
-      }
-      
-      // ✅ 2. الفلترة حسب الفرع (للمحاسب فقط)
-      if (currentUser.type === 'Accountant' && currentUser.branchName) {
-        const empBranch = (emp.branchName || '').trim();
-        const empBranchId = (emp.branchId || '').trim();
-        const userBranch = (currentUser.branchName || '').trim();
-        const userBranchId = (currentUser.branchId || '').trim();
-        
-        if (empBranch !== userBranch && empBranchId !== userBranchId) {
-          return false;
-        }
-      }
-      
-      // ✅ 3. فلترة نظام الدفع
-      const ps = (emp.paymentSystem || '').trim();
-      
-      // إذا لا يوجد paymentSystem → افحص الراتب
-      if (!ps) {
-        return parseFloat(emp.monthlySalary) > 0;
-      }
-      
-      // استبعاد "عمولة فقط"
-      if (ps.includes('عمولة') && !ps.includes('مرتب')) {
-        return false;
-      }
-      
-      // قبول "مرتب فقط" أو "مرتب+عمولة"
-      if (ps.includes('مرتب') || ps.includes('راتب')) {
-        return true;
-      }
-      
-      // افتراضياً: رفض (للأمان)
-      return false;
+    console.log('getEmployeesByCenter:', res);
+    if (!Array.isArray(res)) throw new Error(res?.message || 'رد غير متوقع من الخادم');
+
+    const clean = v => String(v || '').trim();
+    const list = res.filter(emp => {
+      if (['Admin', 'Owner', 'Customer', 'Supplier'].includes(clean(emp.type))) return false;
+      if (currentUser.type === 'Accountant' && currentUser.branchName &&
+          clean(emp.branchName) !== clean(currentUser.branchName) &&
+          clean(emp.branchId) !== clean(currentUser.branchId)) return false;
+      const ps = clean(emp.paymentSystem);
+      return ps ? (ps.includes('مرتب') || ps.includes('راتب')) : parseFloat(emp.monthlySalary) > 0;
     });
-    
-    console.log(`📊 بعد الفلترة: ${filtered.length} موظف`);
-    
-    if (filtered.length === 0) {
-      showAlert('لا يوجد موظفون لعرضهم\n\nتأكد من تسجيل رواتب الموظفين في صفحة إدارة الموظفين');
+
+    if (!list.length) {
+      alert(`لا يوجد موظفون مطابقون (وصل من الخادم ${res.length})`);
       return;
     }
-    
-    // ═══════════════════════════════════════════════════════════════
-    // ✅ بناء قائمة الخيارات
-    // ═══════════════════════════════════════════════════════════════
-    let options = filtered.map(emp => {
-      const serial = emp.serial || emp.id || '';
-      const name = emp.name || 'بدون اسم';
-      const position = emp.position || 'موظف';
-      const branch = emp.branchName ? ` | ${emp.branchName}` : '';
-      const payment = emp.paymentSystem ? ` | ${emp.paymentSystem}` : '';
-      
-      return `<option value="${safeEscape(serial)}">${safeEscape(name)} (${safeEscape(position)})${safeEscape(branch)}${safeEscape(payment)}</option>`;
-    }).join('');
-    
-    // ═══════════════════════════════════════════════════════════════
-    // ✅ بناء المودال
-    // ═══════════════════════════════════════════════════════════════
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.display = 'flex';
-    modal.style.position = 'fixed';
-    modal.style.inset = '0';
-    modal.style.background = 'rgba(0,0,0,.5)';
-    modal.style.alignItems = 'center';
-    modal.style.justifyContent = 'center';
-    modal.style.zIndex = '99999';
-    
-    modal.innerHTML = `
-      <div class="modal-box" style="max-width:420px;text-align:center;">
-        <div class="modal-icon">👤</div>
-        <div class="modal-title">اختر الموظف</div>
-        <div style="margin-bottom:14px;font-size:12px;color:#64748b;">
-          📊 عدد الموظفين المتاحين: <strong>${filtered.length}</strong>
-        </div>
-        <select id="empSelect" style="width:100%;padding:12px;border-radius:12px;border:2px solid #dde4f0;margin-bottom:16px;font-family:'Cairo',sans-serif;font-size:14px;">
-          ${options}
+
+    document.getElementById('empOverlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'empOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999';
+    overlay.innerHTML = `
+      <div style="background:#fff;width:90%;max-width:420px;border-radius:22px;padding:26px;text-align:center">
+        <h3 style="margin-bottom:14px">👤 اختر الموظف</h3>
+        <select id="empSelect" style="width:100%;padding:12px;margin-bottom:16px;font-family:inherit">
+          ${list.map(e => `<option value="${safeEscape(e.serial || e.id)}">${safeEscape(e.name || 'بدون اسم')} (${safeEscape(e.position || 'موظف')})</option>`).join('')}
         </select>
-        <div class="modal-btns" style="display:flex;gap:10px;justify-content:center;">
-          <button class="action-btn btn-teal" id="viewEmpBtn">📋 عرض السجل</button>
-          <button class="action-btn btn-gray" id="cancelEmpBtn">إلغاء</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    
+        <button class="action-btn btn-teal" id="viewEmpBtn">📋 عرض السجل</button>
+        <button class="action-btn btn-gray" id="cancelEmpBtn">إلغاء</button>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    document.getElementById('viewEmpBtn').onclick = () => {
+      const serial = document.getElementById('empSelect').value;
+      location.href = `MyAttendance.html?serial=${encodeURIComponent(serial)}`;
+    };
+    document.getElementById('cancelEmpBtn').onclick = () => overlay.remove();
+  } catch (e) {
+    console.error(e);
+    alert('خطأ: ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = oldText; }
+  }
+}    
     // ═══════════════════════════════════════════════════════════════
     // ✅ ربط الأزرار
     // ═══════════════════════════════════════════════════════════════
