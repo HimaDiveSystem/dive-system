@@ -48,7 +48,7 @@
     // ----------------------------------------------------------
     // 2️⃣ حفظ بيانات المستخدم
     // ----------------------------------------------------------
-  save(user) {
+ save(user) {
   if (!user) {
     console.warn('⚠️ Session.save: محاولة حفظ مستخدم فارغ');
     return;
@@ -74,17 +74,7 @@
     
     let sessionId = user.sessionId || oldSessionId;
     if (!sessionId) {
-      console.warn('⚠️ sessionId مفقود من الخادم والمحلي');
-      sessionId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
-    }
-    
-    // ✅ ✅ ✅ الإصلاح: استخدم sessionId من user (إذا وُجد) — لا تُنشئ واحداً جديداً
-    let sessionId = user.sessionId;
-    
-    if (!sessionId) {
-      // ✅ Fallback: إذا لم يُرسل sessionId من الخادم، أنشئ واحداً
-      // لكن هذا يعني أن الجلسة لن تعمل مع verifySession
-      console.warn('⚠️ Session.save: user.sessionId مفقود — إنشاء sessionId محلي');
+      console.warn('⚠️ sessionId مفقود من الخادم والمحلي — إنشاء sessionId محلي');
       sessionId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
     }
     
@@ -95,7 +85,7 @@
     const userWithMeta = {
       ...user,
       permissions: permissions,
-      sessionId: sessionId,   // ✅ يستخدم sessionId من الخادم
+      sessionId: sessionId,
       expiry: user.expiry || (Date.now() + SESSION_CONFIG.DURATION)
     };
     
