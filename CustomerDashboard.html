@@ -2701,21 +2701,46 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   
   // ✅ قراءة customerId من URL
-  // ✅ قراءة customerId من URL
-const urlParams = new URLSearchParams(location.search);
-let customerId = urlParams.get('customerId');
-
-// ✅ إذا المستخدم نفسه Customer أو Supplier → استخدم id الخاص به
-if (!customerId && (user.type === 'Customer' || user.type === 'Supplier')) {
-  customerId = user.id;
-  console.log('✅ لا يوجد customerId في URL — استخدام معرف المستخدم:', customerId, '| النوع:', user.type);
-}
-
-if (customerId) {
-  viewingCustomer = { customerId: customerId };
-} else {
-  console.warn('⚠️ customerId مطلوب — للمدير/المحاسب لعرض عميل محدد');
-}
+  const urlParams = new URLSearchParams(location.search);
+  let customerId = urlParams.get('customerId');
+  
+  // ✅ إذا المستخدم نفسه Customer أو Supplier → ابحث عن customerId الصحيح
+  if (!customerId && (user.type === 'Customer' || user.type === 'Supplier')) {
+    console.log('🔍 لا يوجد customerId في URL — البحث في getAllSuppliersCustomers...');
+    
+    try {
+      const allSuppliersCustomers = await callGAS('getAllSuppliersCustomers', {
+        centerName: user.centerName || ''
+      });
+      
+      if (Array.isArray(allSuppliersCustomers)) {
+        const match = allSuppliersCustomers.find(c => 
+          c.customerName === user.name && 
+          c.customerType === user.type
+        );
+        
+        if (match && match.customerId) {
+          customerId = match.customerId;
+          console.log('✅ وُجد customerId:', customerId);
+          console.log('   📋 البيانات:', match);
+        } else {
+          console.warn('⚠️ لم يُوجد المستخدم في getAllSuppliersCustomers');
+          customerId = user.id;
+          console.log('⚠️ استخدام user.id كـ fallback:', customerId);
+        }
+      }
+    } catch(e) {
+      console.error('❌ فشل جلب getAllSuppliersCustomers:', e);
+      customerId = user.id;
+      console.log('⚠️ استخدام user.id كـ fallback:', customerId);
+    }
+  }
+  
+  if (customerId) {
+    viewingCustomer = { customerId: customerId };
+  } else {
+    console.warn('⚠️ customerId مطلوب — للمدير/المحاسب لعرض عميل محدد');
+  }
   
   // ✅ تحديث اسم المستخدم في الشريط (محمي)
   const chip = document.getElementById('userChip');
@@ -2729,8 +2754,7 @@ if (customerId) {
     console.log('🟢 loadAll() اكتملت بنجاح');
   } catch (e) {
     console.error('❌ loadAll() فشلت:', e);
-    // اختياري: اعرض رسالة للمستخدم
-     if (typeof showToast === 'function') showToast('فشل تحميل البيانات: ' + e.message, 'error');
+    if (typeof showToast === 'function') showToast('فشل تحميل البيانات: ' + e.message, 'error');
   }
 });
   
