@@ -68,8 +68,15 @@
       localStorage.removeItem(key);
     });
     
+    const oldSessionId = sessionStorage.getItem('sessionId') || localStorage.getItem('activeSessionId');
     const savedBranch = sessionStorage.getItem('selectedBranch');
     sessionStorage.clear();
+    
+    let sessionId = user.sessionId || oldSessionId;
+    if (!sessionId) {
+      console.warn('⚠️ sessionId مفقود من الخادم والمحلي');
+      sessionId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
+    }
     
     // ✅ ✅ ✅ الإصلاح: استخدم sessionId من user (إذا وُجد) — لا تُنشئ واحداً جديداً
     let sessionId = user.sessionId;
