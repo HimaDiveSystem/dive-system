@@ -504,108 +504,165 @@
   // ============================================================
   // 6️⃣ Main Login Function
   // ============================================================
-  async function login() {
-    // ✅ منع النقرات المتعددة
-    if (_loginInProgress) {
-      console.warn('⚠️ طلب تسجيل دخول قيد التنفيذ');
+async function login() {
+  // ✅ منع النقرات المتعددة
+  if (_loginInProgress) {
+    console.warn('⚠️ طلب تسجيل دخول قيد التنفيذ');
+    return;
+  }
+
+  hideError();
+
+  const email = elEmail.value.trim().toLowerCase();
+  const password = elPassword.value.trim();
+
+  // ✅ التحقق من المدخلات
+  if (!email || !password) {
+    showError('⚠️ يرجى إدخال البريد الإلكتروني وكلمة المرور');
+    return;
+  }
+
+  // ✅ التحقق من صيغة البريد
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showError('⚠️ صيغة البريد الإلكتروني غير صحيحة');
+    return;
+  }
+
+  _loginInProgress = true;
+  showLoading();
+
+  try {
+    // ✅ استدعاء الخادم
+    const result = await callGAS('login', { email, password });
+    console.log('📡 Login result:', result);
+
+    // ✅ التحقق من نجاح الاستجابة
+    if (!result || !result.success) {
+      showError(result?.message || '❌ البريد الإلكتروني أو كلمة المرور غير صحيحة');
       return;
     }
-    
-    hideError();
-    
-    const email = elEmail.value.trim().toLowerCase();
-    const password = elPassword.value.trim();
-    
-    // ✅ التحقق من المدخلات
-    if (!email || !password) {
-      showError('⚠️ يرجى إدخال البريد الإلكتروني وكلمة المرور');
+
+    // ✅ التحقق من بيانات المستخدم
+    if (!result.user || !result.user.type) {
+      showError('❌ بيانات المستخدم غير مكتملة. تواصل مع الإدارة.');
       return;
     }
-    
-    // ✅ التحقق من صيغة البريد
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      showError('⚠️ صيغة البريد الإلكتروني غير صحيحة');
-      return;
-    }
-    
-    _loginInProgress = true;
-    showLoading();
-    
-    try {
-      // ✅ استخدام callGAS من config.js
-      const result = await callGAS('login', { email, password });
-      
-      console.log('📡 Login result:', result);
-      
-      // ✅ التحقق من النتيجة
-      if (!result || !result.success) {
-        showError(result?.message || '❌ البريد الإلكتروني أو كلمة المرور غير صحيحة');
-        return;
-      }
-      
-      // ✅ التحقق من بيانات المستخدم
-      if (!result.user || !result.user.type) {
-        showError('❌ بيانات المستخدم غير مكتملة. تواصل مع الإدارة.');
-        return;
-      }
-      
-      // ✅ إضافة الصلاحيات الافتراضية إذا كانت مفقودة
-      if (!result.user.permissions || result.user.permissions.length === 0) {
+
+    // ✅ إضافة الصلاحيات الافتراضية إذا كانت مفقودة (محمي)
+    if (!result.user.permissions || result.user.permissions.length === 0) {
+      if (typeof getDefaultPermissionsForType === 'function') {
         result.user.permissions = getDefaultPermissionsForType(result.user.type);
         console.log('✅ تم إضافة الصلاحيات الافتراضية:', result.user.permissions.length, 'صلاحية');
-      }
-      
-      // ✅ حفظ في Session
-      Session.save(result.user);
-      console.log('✅ تم حفظ الجلسة بنجاح');
-      
-      // ✅ استخدم dashboardPage من الخادم أولاً
-let targetPage = '';
-if (result.dashboardPage) {
-  targetPage = result.dashboardPage.endsWith('.html') 
-    ? result.dashboardPage 
-    : result.dashboardPage + '.html';
-} else if (result.user && result.user.type) {
-  targetPage = CONFIG.DASHBOARD_PAGES[result.user.type] || 'index.html';
-} else {
-  showError('❌ لا يمكن تحديد الصفحة المناسبة');
-  return;
-}
-console.log('🎯 الصفحة المستهدفة:', targetPage);
-      
-      // ✅ توجيه آمن (مرة واحدة فقط)
-      if (!window._redirecting) {
-        window._redirecting = true;
-        // ✅ إخفاء Loading قبل التوجيه
-        elLoadingOverlay.querySelector('.loading-text').textContent = 'جاري التوجيه...';
-        window.location.href = targetPage;
-      }
-      
-    } catch(err) {
-      console.error('❌ Login error:', err);
-      
-      let errorMessage = '❌ تعذّر الاتصال بالخادم';
-      
-      if (err.message) {
-        if (err.message.includes('timeout') || err.message.includes('وقت')) {
-          errorMessage = '⏱️ انتهى وقت الاتصال. تحقق من الإنترنت وحاول مجدداً.';
-        } else if (err.message.includes('فشل')) {
-          errorMessage = '❌ فشل الاتصال بالخادم. تحقق من الإنترنت.';
-        } else {
-          errorMessage = '❌ ' + err.message;
-        }
-      }
-      
-      showError(errorMessage);
-      
-    } finally {
-      _loginInProgress = false;
-      // ✅ إخفاء Loading فقط إذا لم يتم التوجيه
-      if (!window._redirecting) {
-        hideLoading();
+      } else {
+        console.warn('⚠️ getDefaultPermissionsForType غير معرّفة — استخدام صلاحيات فارغة');
+        result.user.permissions = [];
       }
     }
+
+    // ✅ تحقق من sessionId من الخادم
+    if (!result.user.sessionId) {
+      console.warn('⚠️ الخادم لم يُرسل sessionId — الطلبات التالية قد تفشل');
+    }
+
+    // ✅ حفظ في Session
+    Session.save(result.user);
+
+    // ✅ تحقق: هل الجلسة محفوظة فعلاً؟
+    const savedUser = Session.getUser();
+    if (!savedUser || !savedUser.type) {
+      showError('❌ فشل حفظ الجلسة. تحقق من إعدادات المتصفح (قد يكون sessionStorage محظوراً).');
+      return;
+    }
+    console.log(
+      '✅ تم حفظ الجلسة بنجاح:',
+      savedUser.name,
+      '| type:', savedUser.type,
+      '| sessionId:', savedUser.sessionId
+    );
+
+    // ✅ تحديد الصفحة المستهدفة (آمن)
+    let targetPage = '';
+
+    // 1) dashboardPage من الخادم — فقط إذا كان متوافقاً مع النوع
+    if (result.dashboardPage) {
+      const serverPage = result.dashboardPage.endsWith('.html')
+        ? result.dashboardPage
+        : result.dashboardPage + '.html';
+
+      const allowedPage = CONFIG.DASHBOARD_PAGES[result.user.type];
+
+      if (allowedPage && serverPage === allowedPage) {
+        targetPage = serverPage;
+        console.log('✅ استخدام dashboardPage من الخادم:', targetPage);
+      } else {
+        console.warn(
+          '⚠️ الخادم أرسل صفحة غير متوافقة:',
+          serverPage,
+          '← النوع:', result.user.type,
+          '← المتوقع:', allowedPage || '(غير معرّف)'
+        );
+      }
+    }
+
+    // 2) الرجوع إلى CONFIG.DASHBOARD_PAGES
+    if (!targetPage) {
+      targetPage = CONFIG.DASHBOARD_PAGES[result.user.type] || '';
+      if (targetPage) {
+        console.log('✅ استخدام الصفحة من CONFIG:', targetPage);
+      }
+    }
+
+    // 3) إذا لم نجد صفحة → خطأ صريح (لا توجيه لصفحة المالك!)
+    if (!targetPage) {
+      const supportedTypes = Object.keys(CONFIG.DASHBOARD_PAGES || {}).join(', ') || 'لا شيء';
+      showError(
+        `❌ نوع الحساب "${result.user?.type || 'غير معروف'}" غير مدعوم للدخول.\n` +
+        `الأنواع المدعومة: ${supportedTypes}\n` +
+        `تواصل مع الإدارة.`
+      );
+      Session.clear();
+      return;
+    }
+
+    console.log('🎯 الصفحة المستهدفة:', targetPage, '(نوع المستخدم:', result.user.type, ')');
+
+    // ✅ توجيه آمن (مرة واحدة فقط)
+    if (!window._redirecting) {
+      window._redirecting = true;
+
+      // ✅ تحديث نص التحميل قبل التوجيه
+      const loadingText = elLoadingOverlay.querySelector('.loading-text');
+      if (loadingText) loadingText.textContent = 'جاري التوجيه...';
+
+      window.location.href = targetPage;
+    }
+
+  } catch (err) {
+    console.error('❌ Login error:', err);
+
+    let errorMessage = '❌ تعذّر الاتصال بالخادم';
+
+    if (err && err.message) {
+      if (err.message.includes('timeout') || err.message.includes('وقت')) {
+        errorMessage = '⏱️ انتهى وقت الاتصال. تحقق من الإنترنت وحاول مجدداً.';
+      } else if (err.message.includes('فشل')) {
+        errorMessage = '❌ فشل الاتصال بالخادم. تحقق من الإنترنت.';
+      } else {
+        errorMessage = '❌ ' + err.message;
+      }
+    }
+
+    showError(errorMessage);
+
+  } finally {
+    _loginInProgress = false;
+
+    // ✅ إخفاء Loading فقط إذا لم يتم التوجيه
+    if (!window._redirecting) {
+      hideLoading();
+    }
   }
+}
   
   // ============================================================
   // 7️⃣ Event Listeners
