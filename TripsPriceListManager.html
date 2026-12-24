@@ -290,7 +290,30 @@
       font-size: 14px;
       flex-shrink: 0;
     }
-
+  .item-commission-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  font-size: 12px;
+  color: #92400e;
+  user-select: none;
+}
+.item-commission-checkbox input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  accent-color: #f59e0b;
+}
+.item-commission-checkbox:has(input:checked) {
+  background: #fef3c7;
+  border-color: #d97706;
+}
     .item-name-input {
       flex: 1;
       padding: 10px 14px;
@@ -898,7 +921,8 @@ let currentTrip = {
   items: [],
   prices: {},
   hasCost: false,
-  tripImage: '' // ✅ إضافة حقل الصورة
+  hasCommission: {}, // ✅ جديد
+  tripImage: ''
 };
 let selectedCurrency = '$';
 let isEditMode = false;
@@ -1298,11 +1322,12 @@ function newTrip() {
         items: [],
         prices: {},
         hasCost: false,
+        hasCommission: {}, // ✅ جديد
         mandatoryFees: {},
         fixedCosts: {},
         tripDescription: `_ Enjoy a full day of adventure.\n_ Professional guides included.\n_ Lunch and drinks provided.`,
         whatToBring: `_ Comfortable shoes.\n_ Sunscreen and hat.\n_ Valid ID or passport.`,
-        criteria: '', // ✅ اتركها فارغة هنا لكي يظهر النص الافتراضي
+        criteria: '',
         tripImage: ''
     };
     selectedCurrency = '$';
@@ -1317,21 +1342,18 @@ function showEditForm() {
     items: [],
     prices: {},
     hasCost: false,
+    hasCommission: {}, // ✅ جديد
     mandatoryFees: {},
     fixedCosts: {},
     tripDescription: '',
     whatToBring: '',
-    criteria: '', // ✅ الإضافة الجديدة هنا
-    tripImage: '' // ✅ إعادة تعيين الصورة
+    criteria: '',
+    tripImage: ''
   };
   selectedCurrency = '$';
-  uploadedTripImageUrl = ''; // ✅ تصفير متغير الصورة
+  uploadedTripImageUrl = '';
   renderAddEditForm();
 }
-
-// ============================================================
-// RENDER FORM
-// ============================================================
 
 // ============================================================
 // UPDATE UI FUNCTIONS
@@ -1339,18 +1361,24 @@ function showEditForm() {
 function updateItemsUI() {
   const container = document.getElementById('itemsContainer');
   if (!container) return;
-  
+
   if (currentTrip.items.length === 0) {
     container.innerHTML = '<div style="text-align: center; padding: 40px; color: #999;">📋 لا توجد بنود. أضف بنداً جديداً باستخدام الزر أعلاه.</div>';
     return;
   }
-  
+
   let html = '<div class="items-grid">';
   for (let i = 0; i < currentTrip.items.length; i++) {
+    const itemName = currentTrip.items[i] || '';
+    const hasComm = currentTrip.hasCommission && currentTrip.hasCommission[itemName] === true;
     html += `
       <div class="item-card" data-item-index="${i}">
         <span class="item-number">${i + 1}</span>
-        <input type="text" class="item-name-input" id="item_${i}" value="${escapeHtml(currentTrip.items[i] || '')}" placeholder="اسم البند" oninput="updateItemName(${i})" onchange="updateItemName(${i})">
+        <input type="text" class="item-name-input" id="item_${i}" value="${escapeHtml(itemName)}" placeholder="اسم البند" oninput="updateItemName(${i})" onchange="updateItemName(${i})">
+        <label class="item-commission-checkbox" title="هل هذا البند يستحق عمولة تنفيذ؟">
+          <input type="checkbox" id="comm_${i}" ${hasComm ? 'checked' : ''} onchange="updateItemCommission(${i})">
+          <span>💰</span>
+        </label>
         <button class="item-delete-btn" onclick="removeItem(${i})">✕</button>
       </div>
     `;
@@ -1358,7 +1386,21 @@ function updateItemsUI() {
   html += '</div>';
   container.innerHTML = html;
 }
-
+function updateItemCommission(index) {
+  const checkbox = document.getElementById(`comm_${index}`);
+  if (!checkbox) return;
+  const itemName = currentTrip.items[index];
+  if (!itemName || !itemName.trim()) {
+    checkbox.checked = false;
+    return;
+  }
+  if (!currentTrip.hasCommission) currentTrip.hasCommission = {};
+  if (checkbox.checked) {
+    currentTrip.hasCommission[itemName] = true;
+  } else {
+    delete currentTrip.hasCommission[itemName];
+  }
+}
 function updatePricesUI() {
   const container = document.getElementById('pricesContainer');
   if (!container) return;
@@ -1451,10 +1493,12 @@ function removeItem(index) {
     updateItemsUI();
     updatePricesUI();
     
-    if (removedItemName) {
-      if (currentTrip.mandatoryFees) delete currentTrip.mandatoryFees[removedItemName];
-      if (currentTrip.fixedCosts) delete currentTrip.fixedCosts[removedItemName];
-    }
+    // داخل removeItem — بعد حذف mandatoryFees و fixedCosts:
+        if (removedItemName) {
+        if (currentTrip.mandatoryFees) delete currentTrip.mandatoryFees[removedItemName];
+        if (currentTrip.fixedCosts) delete currentTrip.fixedCosts[removedItemName];
+        if (currentTrip.hasCommission) delete currentTrip.hasCommission[removedItemName]; // ✅ جديد
+      }
     refreshCostDetails();
   });
 }
@@ -1478,7 +1522,10 @@ function updateItemName(index) {
           currentTrip.fixedCosts[newName] = currentTrip.fixedCosts[oldName];
           delete currentTrip.fixedCosts[oldName];
         }
-        
+        if (oldName && currentTrip.hasCommission && currentTrip.hasCommission[oldName]) {
+          currentTrip.hasCommission[newName] = currentTrip.hasCommission[oldName];
+          delete currentTrip.hasCommission[oldName];
+        }
         currentTrip.items[index] = newName;
         
         const priceCards = document.querySelectorAll('#pricesContainer .price-card');
@@ -1810,6 +1857,7 @@ async function loadTrip() {
                 whatToBring: def.whatToBring || defaultWhatToBring,
                 criteria: def.criteria || '',
                 tripImage: def.tripImage || '',
+                hasCommission: def.hasCommission || {}, // ✅ جديد
                 tripMedia: def.tripMedia || [] // ✅ تحميل الصور المتعددة
             };
           
@@ -2040,12 +2088,14 @@ async function saveTrip() {
             items: JSON.stringify(items),
             hasCost: hasCost,
             mandatoryFees: JSON.stringify(currentTrip.mandatoryFees || {}),
+            hasCommission: JSON.stringify(currentTrip.hasCommission || {}),
             fixedCosts: JSON.stringify(currentTrip.fixedCosts || {}),
             tripDescription: tripDescription,
             whatToBring: whatToBring,
             criteria: criteria, 
             tripMedia: finalTripMedia,
             tripImage: firstImage,
+            hasCommission: JSON.stringify(data.hasCommission || {}),
             centerName: centerName
         };
 
@@ -2076,6 +2126,8 @@ async function saveTrip() {
             whatToBring: whatToBring,
             criteria: criteria, 
             tripMedia: finalTripMedia,
+            hasCommission: JSON.stringify(currentTrip.hasCommission || {}),
+            hasCommission: JSON.stringify(data.hasCommission || {}),
             tripImage: firstImage
         };
         
@@ -2340,6 +2392,7 @@ async function updateTrip() {
                   whatToBring: whatToBring,
                   criteria: criteria,
                   tripImage: firstImage,
+                  hasCommission: JSON.stringify(currentTrip.hasCommission || {}),
                   tripMedia: JSON.stringify(Array.isArray(tripMedia) ? tripMedia : [])   // ✅ السطر الحاسم
               };
                 
@@ -2394,6 +2447,7 @@ async function updateTrip() {
                                 tripDescription: tripDescription,
                                 whatToBring: whatToBring,
                                 criteria: criteria,
+                                hasCommission: JSON.stringify(currentTrip.hasCommission || {}),
                                 tripMedia: JSON.stringify(Array.isArray(tripMedia) ? tripMedia : []),   
                                });
                                         
