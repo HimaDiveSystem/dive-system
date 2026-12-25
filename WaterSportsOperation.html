@@ -960,54 +960,150 @@ function openInvoiceBoatModal(voucherNo) {
   const activeBoats = BOATS.filter(b => b.isActive);
   if (!activeBoats.length) { toast('لا توجد لنشات نشطة', 'error'); return; }
 
-  // استخراج البنود من activitiesText (اسم × كمية)
+  // استخراج البنود من activitiesText
   const items = [];
   (inv.activitiesText || '').split('|').forEach(part => {
     const m = part.trim().match(/^(.+?)×(\d+)$/);
     if (m) items.push({ name: m[1].trim(), qty: parseInt(m[2]) || 0 });
   });
-
-  if (!items.length) { toast('لا توجد بنود في الفاتورة (ActivitiesText فارغ)', 'error'); return; }
+  if (!items.length) { toast('لا توجد بنود في الفاتورة', 'error'); return; }
 
   // اللنشات المخصصة حالياً
   const existing = inv.boatsUsed || [];
 
+  // ✅ بناء قائمة اللنشات مع تمييز الزودياك
+  const boatOptions = activeBoats.map(b => {
+    const used = existing.find(x => x.boatId === b.boatId);
+    const usedTag = used ? ' ✅ مخصص' : '';
+    return `<option value="${b.boatId}" data-name="${b.name}" data-type="${b.type}">${b.name} (${b.type} - ${b.capacity} فرد)${usedTag}</option>`;
+  }).join('');
+
   openModal(`
-    <h3>🚤 تخصيص لنش — ${inv.voucherNo}</h3>
+    <h3>🚤 تخصيص لنشات — ${inv.voucherNo}</h3>
     <div class="form-group" style="background:#e0f2fe;padding:10px;border-radius:8px;">
       <b>الرحلة:</b> ${inv.trip} | <b>الوقت:</b> ${inv.time || '—'} | <b>السائح:</b> ${inv.guestName || '—'}
     </div>
-    <div class="form-group"><label class="input-label">اللنش *</label>
+
+    <!-- ✅ جدول اللنشات المخصصة حالياً -->
+    <div id="ib_assignedList" style="margin-bottom:12px;"></div>
+
+    <!-- ✅ إضافة لنش جديد -->
+    <div class="section-title">➕ إضافة لنش / زودياك</div>
+    <div class="form-group">
+      <label class="input-label">اللنش *</label>
       <select class="select" id="ib_boatId">
-        ${activeBoats.map(b => `<option value="${b.boatId}" data-name="${b.name}" data-type="${b.type}">${b.name} (${b.type} - ${b.capacity} فرد)</option>`).join('')}
+        ${boatOptions}
       </select>
     </div>
     <div class="section-title">📋 بنود الفاتورة — حدد الكميات لهذا اللنش</div>
     <div id="ib_itemsBox" style="max-height:240px;overflow-y:auto;">
-      ${items.map((it, idx) => `
+      ${items.map((it) => `
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
           <label style="flex:1;font-weight:600;">${it.name}</label>
-          <input type="number" class="input ib-qty" data-item="${it.name}" min="0" max="${it.qty}" value="${it.qty}" style="width:80px;text-align:center;">
+          <input type="number" class="input ib-qty" data-item="${it.name}" min="0" max="${it.qty}" value="0" style="width:80px;text-align:center;">
           <span style="font-size:11px;color:#64748b;">من ${it.qty}</span>
         </div>
       `).join('')}
     </div>
+     <div class="checkbox-row" style="margin-top:10px;">
+      <input type="checkbox" id="ib_noCommission">
+      <label>🚐 للنقل فقط (بدون عمولة)</label>
+    </div>
+
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="closeModal()">إلغاء</button>
-      <button class="btn btn-primary" onclick="saveInvoiceBoatAssignment('${inv.voucherNo}')">💾 حفظ</button>
+      <button class="btn btn-primary" onclick="addBoatToInvoice('${inv.voucherNo}')">➕ إضافة لنش</button>
     </div>
   `);
 
-  // تصفير كميات اللنشات الأخرى إن كان نفس اللنش موجوداً (تعديل)
-  const sel = document.getElementById('ib_boatId');
-  sel.addEventListener('change', () => {
-    const existingBoat = existing.find(b => b.boatId === sel.value);
+  window._currentInvoiceBoats = JSON.parse(JSON.stringify(existing));
+  renderAssignedBoatsList();
+
+  // عند تغيير اللنش — نملأ الكميات إذا كان مخصصاً سابقاً
+  document.getElementById('ib_boatId').addEventListener('change', (e) => {
+    const used = window._currentInvoiceBoats.find(b => b.boatId === e.target.value);
     document.querySelectorAll('.ib-qty').forEach(inp => {
-      inp.value = (existingBoat && existingBoat.items && existingBoat.items[inp.dataset.item]) || 0;
+      inp.value = (used && used.items && used.items[inp.dataset.item]) || 0;
     });
   });
 }
 
+function renderAssignedBoatsList() {
+  const box = document.getElementById('ib_assignedList');
+  if (!box) return;
+  const boats = window._currentInvoiceBoats || [];
+  if (!boats.length) {
+    box.innerHTML = '<div style="text-align:center;color:#64748b;padding:10px;">لا توجد لنشات مخصصة بعد</div>';
+    return;
+  }
+  box.innerHTML = '<div class="section-title">✅ اللنشات المخصصة حالياً</div>' + boats.map((b, idx) => {
+    const itemsStr = Object.entries(b.items || {}).filter(([,q]) => q > 0).map(([k,q]) => `${k}×${q}`).join(', ');
+    return `<div style="display:flex;justify-content:space-between;align-items:center;background:#f1f5f9;padding:8px 12px;border-radius:8px;margin-bottom:6px;">
+      <div><b>${b.boatName}</b> <span class="badge badge-type">${b.boatType}</span> <span style="font-size:11px;color:#64748b;">${itemsStr}</span></div>
+      <button class="btn btn-danger btn-sm" onclick="removeBoatFromInvoice(${idx})">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function removeBoatFromInvoice(idx) {
+  window._currentInvoiceBoats.splice(idx, 1);
+  renderAssignedBoatsList();
+}
+
+async function addBoatToInvoice(voucherNo) {
+  const btn = event?.target || document.querySelector('#modalContent .btn-primary');
+  const saving = withSavingButton(btn);
+  try {
+    const boatSel = document.getElementById('ib_boatId');
+    const boatOpt = boatSel.options[boatSel.selectedIndex];
+
+    const items = {};
+    document.querySelectorAll('.ib-qty').forEach(inp => {
+      const q = parseInt(inp.value) || 0;
+      if (q > 0) items[inp.dataset.item] = q;
+    });
+    if (!Object.keys(items).length) { toast('حدد كمية واحدة على الأقل', 'error'); return; }
+ // ✅ هنا — قراءة Checkbox "للنقل فقط"
+    const noCommission = document.getElementById('ib_noCommission')?.checked || false;
+
+    const newBoat = {
+      boatId: boatSel.value,
+      boatName: boatOpt.dataset.name,
+      boatType: boatOpt.dataset.type,
+      items: items,
+      noCommission: noCommission
+    };
+    // ✅ إذا كان اللنش موجوداً سابقاً — نحدّث بنوده؛ وإلا نضيف جديداً
+    const list = window._currentInvoiceBoats || [];
+    const existingIdx = list.findIndex(b => b.boatId === boatSel.value);
+    const newBoat = {
+      boatId: boatSel.value,
+      boatName: boatOpt.dataset.name,
+      boatType: boatOpt.dataset.type,
+      items: items
+    };
+    if (existingIdx >= 0) list[existingIdx] = newBoat;
+    else list.push(newBoat);
+
+    // حفظ القائمة كاملة في الفاتورة
+    const r = await callGAS('assignWaterSportsBoatsToInvoice', {
+      voucherNo: voucherNo,
+      centerName: CENTER_NAME,
+      boatsData: JSON.stringify(list)
+    });
+    if (r.success) {
+      toast('تم حفظ اللنشات', 'success');
+      closeModal();
+      loadAssignments();
+    } else {
+      toast(r.message || 'خطأ', 'error');
+    }
+  } catch(e) {
+    toast(e.message, 'error');
+  } finally {
+    saving.restore();
+  }
+}
 async function saveInvoiceBoatAssignment(voucherNo) {
   const btn = event?.target || document.querySelector('#modalContent .btn-primary');
   const saving = withSavingButton(btn);
