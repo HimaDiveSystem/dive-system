@@ -195,13 +195,38 @@
     </div>
   </div>
 
-  <div class="tab-panel" id="panel-assignments">
-    <div class="toolbar">
-      <label class="input-label">التاريخ</label>
-      <input type="date" class="input" id="assignDate" onchange="loadAssignments()">
-      <button class="btn btn-primary" onclick="openAssignmentModal()">+ تخصيص لنش</button>
-      <button class="btn btn-secondary" onclick="loadAssignments()">🔄 تحديث</button>
-    </div>
+ <div class="tab-panel" id="panel-assignments">
+  <div class="toolbar">
+    <label class="input-label">التاريخ</label>
+    <input type="date" class="input" id="assignDate" onchange="loadAssignments()">
+    <button class="btn btn-primary" onclick="openAssignmentModal()">+ تخصيص لنش</button>
+    <button class="btn btn-secondary" onclick="loadAssignments()">🔄 تحديث</button>
+  </div>
+
+ <!-- ✅ جدول الفواتير (الجديد — أضفته في الخطوة السابقة) -->
+<div class="table-wrap" style="margin-bottom:20px;">
+  <h3 style="color:#f5c842;margin-bottom:10px;">🎫 تخصيص اللنشات للفواتير</h3>
+  <table>
+    <thead><tr>
+      <th>الفاتورة</th><th>الوقت</th><th>الرحلة</th><th>السائح</th>
+      <th>بنود الفاتورة</th><th>اللنشات المخصصة</th><th>إجراءات</th>
+    </tr></thead>
+    <tbody id="invoicesAssignBody"><tr><td colspan="7" class="loading">جاري التحميل...</td></tr></tbody>
+  </table>
+</div>
+
+<!-- ✅ جدول الطاقم (الموجود — أضفنا له عنواناً فقط) -->
+<div class="table-wrap">
+  <h3 style="color:#f5c842;margin-bottom:10px;">👥 تخصيص الطاقم للّنشات</h3>   <!-- ✅ جديد -->
+  <table id="assignTable">
+    <thead><tr>
+      <th>اللنش</th><th>النوع</th><th>القائد</th><th>البحري</th><th>نوع الرحلة</th>
+      <th>من</th><th>إلى</th><th>تغييرات الطاقم</th><th>إجراءات</th>
+    </tr></thead>
+    <tbody id="assignBody"><tr><td colspan="9" class="loading">اختر تاريخاً...</td></tr></tbody>
+  </table>
+</div>
+</div>
     <div class="table-wrap">
       <table>
         <thead><tr>
@@ -270,7 +295,7 @@ let ASSIGNMENTS = [];
 let EDITING_BOAT = null;
 let EDITING_CREW = null;
 let EDITING_POLICY = null;
-
+let INVOICES = [];
 // ═══════════════════════════════════════════════════════════════════
 // getSyncedUser — من Session (نفس نظامك)
 // ═══════════════════════════════════════════════════════════════════
@@ -874,13 +899,16 @@ async function loadAssignments() {
   const date = document.getElementById('assignDate').value;
   if (!date) return;
   try {
-    const r = await callGAS('getWaterSportsDailyAssignments', { centerName: CENTER_NAME, date });
-    if (!r.success) { toast(r.message || 'خطأ', 'error'); return; }
-    ASSIGNMENTS = r.data || [];
+    const [invRes, assignRes] = await Promise.all([
+      callGAS('getWaterSportsInvoicesForAssignment', { centerName: CENTER_NAME, date }),
+      callGAS('getWaterSportsDailyAssignments', { centerName: CENTER_NAME, date })
+    ]);
+    INVOICES = invRes.success ? (invRes.data || []) : [];
+    ASSIGNMENTS = assignRes.success ? (assignRes.data || []) : [];
+    renderInvoicesForAssignment();
     renderAssignments();
   } catch(e) { toast(e.message, 'error'); }
 }
-
 function renderAssignments() {
   const tbody = document.getElementById('assignBody');
   if (!ASSIGNMENTS.length) {
@@ -902,6 +930,127 @@ function renderAssignments() {
       </td>
     </tr>
   `).join('');
+}
+function renderInvoicesForAssignment() {
+  const tbody = document.getElementById('invoicesAssignBody');
+  if (!tbody) return;
+  if (!INVOICES.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">لا توجد فواتير Water Sports لهذا اليوم</td></tr>';
+    return;
+  }
+  tbody.innerHTML = INVOICES.map(inv => {
+    // البنود من activitiesText
+    const itemBadges = (inv.activitiesText || '').split('|').map(s => s.trim()).filter(Boolean)
+      .map(s => `<span class="badge badge-type" style="margin:2px;">${s}</span>`).join(' ') || '—';
+    const boats = (inv.boatsUsed || []).map(b => {
+      const itemsStr = Object.entries(b.items || {}).filter(([,q]) => q > 0).map(([k,q]) => `${k}×${q}`).join(', ');
+      return `<span class="badge badge-active">${b.boatName || b.boatId}${itemsStr ? ' [' + itemsStr + ']' : ''}</span>`;
+    }).join(' ') || '—';
+    return `<tr>
+      <td>${inv.voucherNo}</td>
+      <td>${inv.time || '—'}</td>
+      <td>${inv.trip}</td>
+      <td>${inv.guestName || '—'}</td>
+      <td style="max-width:220px;white-space:normal;">${itemBadges}</td>
+      <td style="max-width:220px;white-space:normal;">${boats}</td>
+      <td><button class="btn btn-sm btn-primary" onclick="openInvoiceBoatModal('${inv.voucherNo}')">🚤 تخصيص</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function openInvoiceBoatModal(voucherNo) {
+  const inv = INVOICES.find(i => i.voucherNo === voucherNo);
+  if (!inv) return;
+  const activeBoats = BOATS.filter(b => b.isActive);
+  if (!activeBoats.length) { toast('لا توجد لنشات نشطة', 'error'); return; }
+
+  // استخراج البنود من activitiesText (اسم × كمية)
+  const items = [];
+  (inv.activitiesText || '').split('|').forEach(part => {
+    const m = part.trim().match(/^(.+?)×(\d+)$/);
+    if (m) items.push({ name: m[1].trim(), qty: parseInt(m[2]) || 0 });
+  });
+
+  if (!items.length) { toast('لا توجد بنود في الفاتورة (ActivitiesText فارغ)', 'error'); return; }
+
+  // اللنشات المخصصة حالياً
+  const existing = inv.boatsUsed || [];
+
+  openModal(`
+    <h3>🚤 تخصيص لنش — ${inv.voucherNo}</h3>
+    <div class="form-group" style="background:#e0f2fe;padding:10px;border-radius:8px;">
+      <b>الرحلة:</b> ${inv.trip} | <b>الوقت:</b> ${inv.time || '—'} | <b>السائح:</b> ${inv.guestName || '—'}
+    </div>
+    <div class="form-group"><label class="input-label">اللنش *</label>
+      <select class="select" id="ib_boatId">
+        ${activeBoats.map(b => `<option value="${b.boatId}" data-name="${b.name}" data-type="${b.type}">${b.name} (${b.type} - ${b.capacity} فرد)</option>`).join('')}
+      </select>
+    </div>
+    <div class="section-title">📋 بنود الفاتورة — حدد الكميات لهذا اللنش</div>
+    <div id="ib_itemsBox" style="max-height:240px;overflow-y:auto;">
+      ${items.map((it, idx) => `
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+          <label style="flex:1;font-weight:600;">${it.name}</label>
+          <input type="number" class="input ib-qty" data-item="${it.name}" min="0" max="${it.qty}" value="${it.qty}" style="width:80px;text-align:center;">
+          <span style="font-size:11px;color:#64748b;">من ${it.qty}</span>
+        </div>
+      `).join('')}
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">إلغاء</button>
+      <button class="btn btn-primary" onclick="saveInvoiceBoatAssignment('${inv.voucherNo}')">💾 حفظ</button>
+    </div>
+  `);
+
+  // تصفير كميات اللنشات الأخرى إن كان نفس اللنش موجوداً (تعديل)
+  const sel = document.getElementById('ib_boatId');
+  sel.addEventListener('change', () => {
+    const existingBoat = existing.find(b => b.boatId === sel.value);
+    document.querySelectorAll('.ib-qty').forEach(inp => {
+      inp.value = (existingBoat && existingBoat.items && existingBoat.items[inp.dataset.item]) || 0;
+    });
+  });
+}
+
+async function saveInvoiceBoatAssignment(voucherNo) {
+  const btn = event?.target || document.querySelector('#modalContent .btn-primary');
+  const saving = withSavingButton(btn);
+  try {
+    const boatSel = document.getElementById('ib_boatId');
+    const boatOpt = boatSel.options[boatSel.selectedIndex];
+    const inv = INVOICES.find(i => i.voucherNo === voucherNo);
+    if (!inv) return;
+
+    const items = {};
+    document.querySelectorAll('.ib-qty').forEach(inp => {
+      const q = parseInt(inp.value) || 0;
+      if (q > 0) items[inp.dataset.item] = q;
+    });
+
+    if (!Object.keys(items).length) { toast('حدد كمية واحدة على الأقل', 'error'); return; }
+
+    const newBoat = {
+      boatId: boatSel.value,
+      boatName: boatOpt.dataset.name,
+      boatType: boatOpt.dataset.type,
+      items: items
+    };
+
+    const existing = (inv.boatsUsed || []).filter(b => b.boatId !== newBoat.boatId);
+    existing.push(newBoat);
+
+    const r = await callGAS('assignWaterSportsBoatsToInvoice', {
+      voucherNo: voucherNo,
+      centerName: CENTER_NAME,
+      boatsData: JSON.stringify(existing)
+    });
+    if (r.success) { toast('تم تخصيص اللنش', 'success'); closeModal(); loadAssignments(); }
+    else toast(r.message || 'خطأ', 'error');
+  } catch(e) {
+    toast(e.message, 'error');
+  } finally {
+    saving.restore();
+  }
 }
 
 function openAssignmentModal() {
