@@ -504,6 +504,7 @@ async function init() {
     return;
   }
 
+  // ✅ 1. التحقق من الصلاحية أولاً
   const allowedTypes = ['Admin', 'Owner', 'OperationManager', 'OperationSupervisor', 'Accountant', 'AccountantManager', 'FinancialManager'];
   if (user.type && !allowedTypes.includes(user.type)) {
     toast('ليس لديك صلاحية لهذه الصفحة', 'error');
@@ -512,16 +513,26 @@ async function init() {
     }, 1500);
     return;
   }
-    const today = new Date().toISOString().split('T')[0];
-const commFromEl = document.getElementById('commFrom');
-const commToEl = document.getElementById('commTo');
-if (commFromEl && !commFromEl.value) commFromEl.value = today;
-if (commToEl && !commToEl.value) commToEl.value = today;
-  
-  document.getElementById('assignDate').value = new Date().toISOString().split('T')[0];
+
+  // ✅ 2. جلب الفروع
+  try {
+    const br = await callGAS('getBranchesByCenter', { centerId: user.centerId });
+    window._wsBranches = Array.isArray(br) ? br : (br?.data || []);
+  } catch(e) { window._wsBranches = []; }
+
+  // ✅ 3. تعيين التواريخ الافتراضية
+  const today = new Date().toISOString().split('T')[0];
+  const commFromEl = document.getElementById('commFrom');
+  const commToEl = document.getElementById('commTo');
+  const assignDateEl = document.getElementById('assignDate');
+  if (commFromEl && !commFromEl.value) commFromEl.value = today;
+  if (commToEl && !commToEl.value) commToEl.value = today;
+  if (assignDateEl) assignDateEl.value = today;
+
+  // ✅ 4. تحميل البيانات (متوازي)
   await Promise.all([loadBoats(), loadCrew(), loadPolicies()]);
-  loadAssignments();
-  loadCommissions();
+  await loadAssignments();
+  await loadCommissions();
 }
 // ═══════════════════════════════════════════════════════════════════
 // TABS
@@ -761,6 +772,10 @@ function openCrewModal(crewId = null) {
   const isEdit = !!c;
   const v = (k, d = '') => c ? (c[k] ?? d) : d;
 
+  // ✅ جلب الفروع (إذا لم تكن محمّلة)
+  const branchesList = window._wsBranches || [];
+  const branchOptions = branchesList.map(b => `<option value="${b.id}" data-name="${b.name}" ${v('branchId')===b.id?'selected':''}>${b.name}</option>`).join('');
+
   openModal(`
     <h3>${isEdit ? '✏️ تعديل عامل' : '+ إضافة عامل'}</h3>
     <div class="form-row">
@@ -783,6 +798,12 @@ function openCrewModal(crewId = null) {
         </select>
       </div>
       <div class="form-group"><label class="input-label">🌐 اللغات</label><input class="input" id="c_languages" value="${v('languages')}" placeholder="Arabic / English / Russian"></div>
+      <div class="form-group"><label class="input-label">🏢 الفرع *</label>
+        <select class="select" id="c_branchId">
+          <option value="">— اختر —</option>
+          ${branchOptions}
+        </select>
+      </div>
       <div class="form-group"><label class="input-label">رقم الترخيص</label><input class="input" id="c_licenseNumber" value="${v('licenseNumber')}"></div>
       <div class="form-group"><label class="input-label">انتهاء الترخيص</label><input class="input" type="date" id="c_licenseExpiry" value="${toDateInput(v('licenseExpiry'))}"></div>
       <div class="form-group"><label class="input-label">CDWS</label><input class="input" id="c_cdws" value="${v('cdws')}"></div>
@@ -790,12 +811,26 @@ function openCrewModal(crewId = null) {
       <div class="form-group"><label class="input-label">EFR</label><input class="input" id="c_efr" value="${v('efr')}"></div>
       <div class="form-group"><label class="input-label">انتهاء EFR</label><input class="input" type="date" id="c_efrExpiry" value="${toDateInput(v('efrExpiry'))}"></div>
     </div>
+
+    <!-- ✅ حساب النظام -->
+    <div class="section-title">💻 حساب النظام (اختياري)</div>
+    <div class="checkbox-row"><input type="checkbox" id="c_hasAccount" ${v('hasAccount')?'checked':''} onchange="toggleCrewAccountFields()"><label>إنشاء حساب دخول للنظام</label></div>
+    <div id="c_accountFields" style="display:${v('hasAccount')?'block':'none'};">
+      <div class="form-row">
+        <div class="form-group"><label class="input-label">اسم المستخدم *</label><input class="input" id="c_username" value="${v('username')}" placeholder="مثال: captain1"></div>
+        <div class="form-group"><label class="input-label">كلمة المرور *</label><input class="input" id="c_password" value="${v('password')}" placeholder="كلمة المرور"></div>
+        <div class="form-group"><label class="input-label">البريد الإلكتروني</label><input class="input" id="c_email" value="${v('email')}" placeholder="auto@center.com" readonly></div>
+      </div>
+    </div>
+
     <div class="form-group"><label class="input-label">ملاحظات</label><input class="input" id="c_notes" value="${v('notes')}"></div>
+    <div class="checkbox-row"><input type="checkbox" id="c_isActive" ${v('isActive', true)?'checked':''}><label>نشط</label></div>
+    <div class="checkbox-row"><input type="checkbox" id="c_centerPays" ${v('centerPays', true)?'checked':''}><label>المركز يتحمل الراتب (إثبات في المرتبات)</label></div>
+
     <div class="section-title">💰 عمولات التنفيذ (Crew Commission Rates)</div>
     <div id="crewCommissionRows"></div>
     <button type="button" class="btn btn-secondary btn-sm" onclick="addCrewCommissionRow()">+ إضافة عمولة</button>
-    <div class="checkbox-row"><input type="checkbox" id="c_isActive" ${v('isActive', true)?'checked':''}><label>نشط</label></div>
-    <div class="checkbox-row"><input type="checkbox" id="c_centerPays" ${v('centerPays', true)?'checked':''}><label>المركز يتحمل الراتب (إثبات في المرتبات)</label></div>
+
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="closeModal()">إلغاء</button>
       <button class="btn btn-primary" onclick="saveCrew()">💾 حفظ</button>
@@ -803,10 +838,30 @@ function openCrewModal(crewId = null) {
   `);
 }
 
+function toggleCrewAccountFields() {
+  const on = document.getElementById('c_hasAccount')?.checked;
+  const box = document.getElementById('c_accountFields');
+  if (box) box.style.display = on ? 'block' : 'none';
+  if (on) {
+    const usernameEl = document.getElementById('c_username');
+    const emailEl = document.getElementById('c_email');
+    if (usernameEl && emailEl && !usernameEl.dataset.listener) {
+      usernameEl.dataset.listener = '1';
+      usernameEl.addEventListener('input', () => {
+        const u = usernameEl.value.trim().toLowerCase();
+        if (u) emailEl.value = u + '@' + (CENTER_NAME || 'center').replace(/\s+/g, '').toLowerCase() + '.com';
+      });
+    }
+  }
+}
+
 async function saveCrew() {
   const btn = event?.target || document.querySelector('#modalContent .btn-primary');
   const saving = withSavingButton(btn);
   try {
+    const branchSel = document.getElementById('c_branchId');
+    const branchOpt = branchSel.options[branchSel.selectedIndex];
+
     const params = {
       centerName: CENTER_NAME,
       name: document.getElementById('c_name').value.trim(),
@@ -816,6 +871,8 @@ async function saveCrew() {
       baseSalary: document.getElementById('c_baseSalary').value,
       baseSalaryCurrency: document.getElementById('c_baseSalaryCurrency').value,
       languages: document.getElementById('c_languages').value.trim(),
+      branchId: branchSel.value,
+      branchName: branchOpt.dataset.name || '',
       licenseNumber: document.getElementById('c_licenseNumber').value.trim(),
       licenseExpiry: toDDMMMYYYY(document.getElementById('c_licenseExpiry').value),
       cdws: document.getElementById('c_cdws').value.trim(),
@@ -824,9 +881,18 @@ async function saveCrew() {
       efrExpiry: toDDMMMYYYY(document.getElementById('c_efrExpiry').value),
       notes: document.getElementById('c_notes').value.trim(),
       isActive: document.getElementById('c_isActive').checked,
-      centerPays: document.getElementById('c_centerPays').checked
+      centerPays: document.getElementById('c_centerPays').checked,
+      hasAccount: document.getElementById('c_hasAccount').checked,
+      username: document.getElementById('c_username').value.trim(),
+      password: document.getElementById('c_password').value.trim(),
+      email: document.getElementById('c_email').value.trim()
     };
     if (!params.name) { toast('الاسم مطلوب', 'error'); return; }
+    if (!params.branchId) { toast('الفرع مطلوب', 'error'); return; }
+    if (params.hasAccount && (!params.username || !params.password)) {
+      toast('اسم المستخدم وكلمة المرور مطلوبان لإنشاء الحساب', 'error');
+      return;
+    }
 
     let r;
     if (EDITING_CREW) {
@@ -836,32 +902,22 @@ async function saveCrew() {
       r = await callGAS('addWaterSportsCrew', params);
     }
     if (r.success) {
+      // حفظ العمولات
       try {
         const crewId = r.crewId || EDITING_CREW?.crewId || params.crewId;
         const commRows = document.querySelectorAll('#crewCommissionRows .comm-row');
-        const policiesToSave = [];
-        commRows.forEach(row => {
+        for (const row of commRows) {
           const itemType = row.querySelector('.comm-itemType')?.value || '';
           const rate = parseFloat(row.querySelector('.comm-rate')?.value) || 0;
           const currency = row.querySelector('.comm-currency')?.value || 'LE';
           const effectiveFrom = row.querySelector('.comm-from')?.value || '';
-          if (itemType && rate > 0 && effectiveFrom) {
-            policiesToSave.push({ itemType, rate, currency, effectiveFrom, crewId });
-          }
-        });
-        if (policiesToSave.length > 0 && crewId) {
-          for (const p of policiesToSave) {
+          if (itemType && rate > 0 && effectiveFrom && crewId) {
             await callGAS('saveWaterSportsCommissionPolicy', {
               centerName: CENTER_NAME,
               boatType: params.role === 'Sailor' ? 'Sailor' : 'Captain',
-              itemType: p.itemType,
-              rate: p.rate,
-              currency: p.currency,
-              effectiveFrom: toDDMMMYYYY(p.effectiveFrom),
-              effectiveTo: '',
-              notes: 'Crew-specific rate',
-              isActive: true,
-              crewId: crewId
+              itemType: itemType, rate: rate, currency: currency,
+              effectiveFrom: toDDMMMYYYY(effectiveFrom), effectiveTo: '',
+              notes: 'Crew-specific rate', isActive: true, crewId: crewId
             });
           }
         }
