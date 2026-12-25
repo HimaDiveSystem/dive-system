@@ -430,7 +430,17 @@ function goBack() {
     location.href = `${dashboardPage}?centerName=${currentUser?.centerName || ''}&user=${userParam}`;
   }
 }
-
+function showTemporaryAlert(message, duration = 3000) {
+  const existing = document.getElementById('tempAlert');
+  if (existing) existing.remove();
+  const div = document.createElement('div');
+  div.id = 'tempAlert';
+  div.style.cssText = 'position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#27ae60;color:#fff;padding:12px 25px;border-radius:50px;font-weight:bold;z-index:10001;box-shadow:0 4px 15px rgba(0,0,0,.2);';
+  div.textContent = message;
+  document.body.appendChild(div);
+  setTimeout(() => { if (div) div.remove(); }, duration);
+}
+  
 function showAlert(msg, icon, actionsHtml = null) {
   document.getElementById('alertIcon').textContent = icon || 'ℹ️';
   document.getElementById('alertMsg').textContent = msg;
@@ -650,7 +660,6 @@ function updateCurrencyVisibility() {
 
 // ====================== حفظ الفاتورة ======================
 async function saveInvoice() {
-  // ✅ 1. التحقق من Pax قبل أي شيء
   const paxCheck = validatePaxFields();
   if (!paxCheck.valid) {
     showAlert('⚠️ يجب إدخال عدد الأفراد (بالغ / طفل / رضيع) — واحد على الأقل قبل الحفظ', '⚠️');
@@ -668,7 +677,7 @@ async function saveInvoice() {
   const tripName = document.getElementById('tripName')?.value;
   const restAmount = parseFloat(document.getElementById('totalPrice')?.value) || 0;
   const currency = document.getElementById('invoiceCurrency')?.value || '';
-  
+
   if(!customer){showAlert('الرجاء اختيار العميل','⚠️');return;}
   if(!guestName){showAlert('الرجاء إدخال اسم السائح','⚠️');return;}
   if(!contactNo){showAlert('الرجاء إدخال رقم الهاتف','⚠️');return;}
@@ -678,22 +687,21 @@ async function saveInvoice() {
   if(!tripTime){showAlert('الرجاء إدخال وقت التنفيذ','⚠️');return;}
   if(!tripName){showAlert('الرجاء اختيار الرحلة','⚠️');return;}
   if(restAmount > 0 && !currency){showAlert('الرجاء اختيار العملة للمبلغ المتبقي','⚠️');return;}
-  
+
   const quantities = [];
   for (let i = 0; i < currentTripItems.length; i++) {
     const val = document.getElementById(`qty_${i}`)?.value;
     quantities[i] = val && val !== '' ? parseFloat(val) : 0;
   }
   const activitiesText = formatActivitiesText(currentTripItems, quantities);
-  
+
   const today = new Date();
   const issueDate = formatDate(today);
-  
-  // ✅ قراءة الأعداد من حقول Pax
+
   const adultCount  = paxCheck.adults;
   const childCount  = paxCheck.children;
   const infantCount = paxCheck.infants;
-  
+
   const isSupplier = selectedCustomer?.customerType === 'Supplier';
 
   const invoiceData = {
@@ -709,7 +717,6 @@ async function saveInvoice() {
     hotel: hotel,
     roomNo: document.getElementById('roomNo')?.value || '',
     contactNo: contactNo,
-    // ✅✅✅ أعداد الأفراد
     adultCount: adultCount,
     childCount: childCount,
     infantCount: infantCount,
@@ -728,13 +735,41 @@ async function saveInvoice() {
     invoiceCurrency: currency || '',
     cost: false
   };
-  
+
   const btn = document.getElementById('saveBtn');
   if (btn) btn.disabled = true;
-  
+
   try {
     const result = await gas('saveInvoice', { ...invoiceData, centerName: currentUser?.centerName || '' });
     if(result?.success){
+      // ✅ ربط اللنش بالفاتورة (إذا كان الحجز من WaterSportsBooking)
+      try {
+        const wsBoatRaw = sessionStorage.getItem('wsSelectedBoat');
+        if (wsBoatRaw) {
+          const wsBoat = JSON.parse(wsBoatRaw);
+          if (wsBoat && wsBoat.boatId) {
+            const boatsData = [{
+              boatId: wsBoat.boatId,
+              boatName: wsBoat.boatName,
+              boatType: wsBoat.boatType,
+              adults: wsBoat.adults || 0,
+              children: wsBoat.children || 0,
+              infants: wsBoat.infants || 0
+            }];
+            await gas('assignWaterSportsBoatsToInvoice', {
+              voucherNo: result.voucherNo,
+              centerName: currentUser?.centerName || '',
+              boatsData: JSON.stringify(boatsData)
+            });
+            console.log('✅ تم ربط اللنش بالفاتورة:', wsBoat.boatId);
+          }
+          sessionStorage.removeItem('wsSelectedBoat');
+          sessionStorage.removeItem('wsBookingData');
+        }
+      } catch(wsErr) {
+        console.warn('⚠️ فشل ربط اللنش بالفاتورة:', wsErr);
+      }
+
       showAlert(
         `✅ تم حفظ الفاتورة بنجاح\nرقم الفاتورة: ${result.voucherNo}\nالعميل: ${customer}\nالأفراد: ${adultCount} بالغ، ${childCount} طفل، ${infantCount} رضيع\n${restAmount > 0 ? 'المبلغ المتبقي: ' + restAmount + ' ' + currency : ''}`,
         '✅',
@@ -799,19 +834,19 @@ function showError(message) {
 function renderForm(customerIdFromUrl) {
   const isCustomerUser = currentUser?.type === 'Customer';
   const customerDefault = (!isCustomerUser && selectedCustomer) ? selectedCustomer.customerName : '';
-  
+
   const customersOptions = allCustomers.map(c => `<option value="${c.customerName}" ${customerDefault === c.customerName ? 'selected' : ''}>${c.customerName}</option>`).join('');
-  
+
   let tripsOptions = '';
   if (selectedCustomer && selectedCustomer.category === 'Submarine') {
     tripsOptions = '<option value="Submarine">Submarine</option>';
   } else {
     tripsOptions = customerTrips.map(t => `<option value="${t}">${t}</option>`).join('');
   }
-  
+
   const nationalitiesOptions = allNationalities.map(n => `<option value="${n}">${n}</option>`).join('');
   const hotelsOptions = allHotels.map(h => `<option value="${h}">${h}</option>`).join('');
-  
+
   document.getElementById('mainContent').innerHTML = `
     <div class="card">
       <div class="card-head"><span class="ch-icon">🏢</span><h3>بيانات العميل</h3></div>
@@ -832,7 +867,7 @@ function renderForm(customerIdFromUrl) {
         </div>
       </div>
     </div>
-    
+
     <div class="card">
       <div class="card-head"><span class="ch-icon">🏨</span><h3>بيانات الإقامة</h3></div>
       <div class="card-body">
@@ -849,7 +884,7 @@ function renderForm(customerIdFromUrl) {
         </div>
       </div>
     </div>
-    
+
   <div class="card">
   <div class="card-head"><span class="ch-icon">🏝️</span><h3>بيانات الرحلة</h3></div>
   <div class="card-body">
@@ -906,7 +941,7 @@ function renderForm(customerIdFromUrl) {
     </div>
   </div>
 </div>
-    
+
     <div class="card total-card">
       <div class="card-head"><span class="ch-icon">💰</span><h3>المبلغ المتبقي على الزبون</h3></div>
       <div class="total-strip">
@@ -930,31 +965,29 @@ function renderForm(customerIdFromUrl) {
         </div>
       </div>
     </div>
-    
+
     <div class="card">
       <div class="card-head"><span class="ch-icon">📝</span><h3>ملاحظات</h3></div>
       <div class="card-body">
         <textarea class="fc" id="notes" rows="3" placeholder="ملاحظات إضافية..."></textarea>
       </div>
     </div>
-    
+
     <div class="action-row">
       <button class="btn btn-save" id="saveBtn" onclick="saveInvoice()">💾 حفظ الفاتورة</button>
       <button class="btn btn-clear" onclick="clearForm()">🔄 تفريغ</button>
       <button class="btn btn-back" onclick="goBack()">← رجوع</button>
     </div>
   `;
-  
+
   // ✅ تعيين التاريخ الحالي
-   // ✅ تعيين التاريخ بصيغة (DD/MMM/YYYY) مثل 07/Oct/2026
   const today = new Date();
   const day = String(today.getDate()).padStart(2, '0');
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const month = monthNames[today.getMonth()];
   const year = today.getFullYear();
   document.getElementById('activeDate').value = `${year}-${String(today.getMonth()+1).padStart(2,'0')}-${day}`;
-  // عرض التاريخ في مكان آخر بصيغة DD/MMM/YYYY إذا لزم الأمر
-  
+
   if (customerIdFromUrl && selectedCustomer) {
     const customerSelect = document.getElementById('customer');
     if (customerSelect && selectedCustomer.customerName) {
@@ -962,13 +995,65 @@ function renderForm(customerIdFromUrl) {
       onCustomerChange();
     }
   }
-  
+
   updateTotalPersons();
   updateCurrencyVisibility();
-    onPaxChange();
+  onPaxChange();
 
+  // ✅ تعبئة تلقائية من wsBookingData (إذا كان الحجز من WaterSportsBooking)
+  if (wsBookingData) {
+    setTimeout(() => {
+      const activeDateEl = document.getElementById('activeDate');
+      if (activeDateEl && wsBookingData.wsActiveDate) {
+        activeDateEl.value = wsBookingData.wsActiveDate;
+      }
+
+      const tripTimeEl = document.getElementById('tripTime');
+      const timeDisplayText = document.getElementById('timeDisplayText');
+      if (tripTimeEl && wsBookingData.wsTime) {
+        tripTimeEl.value = wsBookingData.wsTime;
+        if (timeDisplayText) {
+          timeDisplayText.textContent = wsBookingData.wsTime;
+          timeDisplayText.classList.remove('ph');
+        }
+      }
+
+      const tripNameEl = document.getElementById('tripName');
+      if (tripNameEl && wsBookingData.wsTrip) {
+        if (!Array.from(tripNameEl.options).some(o => o.value === wsBookingData.wsTrip)) {
+          const opt = document.createElement('option');
+          opt.value = wsBookingData.wsTrip;
+          opt.textContent = wsBookingData.wsTrip;
+          tripNameEl.appendChild(opt);
+        }
+        tripNameEl.value = wsBookingData.wsTrip;
+        onTripChange();
+      }
+
+      const adultEl = document.getElementById('adultCount');
+      const childEl = document.getElementById('childCount');
+      const infantEl = document.getElementById('infantCount');
+      if (adultEl) adultEl.value = wsBookingData.wsAdults || '';
+      if (childEl) childEl.value = wsBookingData.wsChildren || '';
+      if (infantEl) infantEl.value = wsBookingData.wsInfants || '';
+      onPaxChange();
+
+      sessionStorage.setItem('wsSelectedBoat', JSON.stringify({
+        boatId: wsBookingData.wsBoatId,
+        boatName: wsBookingData.wsBoatName,
+        boatType: wsBookingData.wsBoatType,
+        capacity: wsBookingData.wsCapacity,
+        adults: wsBookingData.wsAdults,
+        children: wsBookingData.wsChildren,
+        infants: wsBookingData.wsInfants
+      }));
+
+      showTemporaryAlert('✅ تم تعبئة بيانات حجز Water Sports', 2000);
+    }, 500);
+  }
 }
-// ═══════════════════════════════════════════════════════════════════
+  
+  // ═══════════════════════════════════════════════════════════════════
 // 👥 PAX — دوال التحقق والعرض
 // ═══════════════════════════════════════════════════════════════════
 function onPaxChange() {
@@ -1024,7 +1109,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     location.href = 'index.html';
     return;
   }
-  
+  // ✅ قراءة بيانات حجز Water Sports من sessionStorage
+let wsBookingData = null;
+try {
+  const wsRaw = sessionStorage.getItem('wsBookingData');
+  if (wsRaw) {
+    wsBookingData = JSON.parse(wsRaw);
+    console.log('✅ wsBookingData:', wsBookingData);
+  }
+} catch(e) { console.warn('⚠️ wsBookingData parse error:', e); }
   const urlParams = new URLSearchParams(location.search);
   const customerId = urlParams.get('customerId');
   returnUrl = urlParams.get('returnUrl') || sessionStorage.getItem('returnUrl');
