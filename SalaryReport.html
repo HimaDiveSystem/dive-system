@@ -471,53 +471,65 @@ async function loadReport() {
 function processReportData(result, month, year) {
   const salResult = { success: result.success, employees: result.employees };
   const ratesResult = result.rates;
-  
+
   if (!ratesResult || !ratesResult.bUSD || !ratesResult.bEUR || !ratesResult.bGBP) {
     document.getElementById('reportArea').innerHTML =
       '<div class="empty">⚠️ لا توجد أسعار صرف في شيت Exchange_Rates<br><small>يرجى إدخال أسعار الصرف أولاً</small></div>';
     tableData = [];
     return;
   }
-  
+
   const usdRate = parseFloat(ratesResult.bUSD);
   const eurRate = parseFloat(ratesResult.bEUR);
-  
+
   if (!salResult || !salResult.success || !salResult.employees || salResult.employees.length === 0) {
     document.getElementById('reportArea').innerHTML =
       '<div class="empty">📭 لا توجد بيانات رواتب للشهر المحدد<br><small>تأكد من تسجيل الحضور وضغط "مزامنة" أولاً</small></div>';
     tableData = [];
     return;
   }
-  
+
   const employees = salResult.employees;
-  
-   const activeEmployees = employees.filter(emp => {
+
+  // ✅ الفلتر الذكي: يظهر من له نشاط فعلي (راتب/عمولة/حضور/صافي ≠ 0)
+  const activeEmployees = employees.filter(emp => {
     // 1. إخفاء غير النشطين
     if (emp.status === 'غير نشط' || emp.status === 'موقوف') return false;
-    
-    // 2. إخفاء من صافيه = 0 تماماً (لكن نُظهر من له مستحقات أو خصومات)
+
     const net = parseFloat(emp.net) || 0;
-    if (net === 0) return false; 
-    
+    const wd = parseFloat(emp.workingDays) || 0;
+
+    const hasSalary = (parseFloat(emp.baseSalary) || 0) > 0 ||
+                      (parseFloat(emp.dailyRate) || 0) > 0 ||
+                      (parseFloat(emp.managementSalary) || 0) > 0;
+
+    const hasComm = (parseFloat(emp.execComm) || 0) > 0 ||
+                    (parseFloat(emp.upSellComm) || 0) > 0 ||
+                    (parseFloat(emp.wsComm) || 0) > 0 ||
+                    (parseFloat(emp.salesCommission) || 0) > 0;
+
+    // 2. إخفاء من ليس له أي نشاط (net=0 و wd=0 و لا عمولة و لا راتب)
+    if (net === 0 && wd === 0 && !hasComm && !hasSalary) return false;
+
     return true;
   });
-  
+
   // ✅ تحويل مرة واحدة فقط
   tableData = activeEmployees.map(emp => {
     const workingDays = parseFloat(emp.workingDays) || 0;
     const baseSalary = parseFloat(emp.baseSalary) || 0;
     const managementSalary = parseFloat(emp.managementSalary) || 0;
     const dailyRate = parseFloat(emp.dailyRate) || 0;
-   const execComm = parseFloat(emp.execComm) || 0;
+    const execComm = parseFloat(emp.execComm) || 0;
     const upSellComm = parseFloat(emp.upSellComm) || 0;
     const wsComm = parseFloat(emp.wsComm) || 0;          // ✅ جديد
     const salesComm = parseFloat(emp.salesCommission) || 0;
-    
+
     const total = parseFloat(emp.total) || 0;
     const cuts = parseFloat(emp.cuts) || 0;
     const downPaymentLE = parseFloat(emp.downPaymentLE) || 0;
     const net = parseFloat(emp.net) || 0;
-    
+
     return {
       userId: emp.userId || '',
       name: emp.name || '',
@@ -537,16 +549,19 @@ function processReportData(result, month, year) {
       deductionsDetails: emp.deductionsDetails || []
     };
   });
-  
-  // ✅ حساب الإجماليات من كل الموظفين الأصليين (أو من filtered — حسب رغبتك)
-   const totalCommissions = employees.reduce((sum, emp) =>
-    sum + (parseFloat(emp.execComm) || 0) + (parseFloat(emp.upSellComm) || 0) + (parseFloat(emp.wsComm) || 0) + (parseFloat(emp.salesCommission) || 0), 0);
+
+  // ✅ حساب الإجماليات من كل الموظفين الأصليين
+  const totalCommissions = employees.reduce((sum, emp) =>
+    sum + (parseFloat(emp.execComm) || 0)
+        + (parseFloat(emp.upSellComm) || 0)
+        + (parseFloat(emp.wsComm) || 0)
+        + (parseFloat(emp.salesCommission) || 0), 0);
   const totalAdvances = employees.reduce((sum, emp) => sum + (parseFloat(emp.downPaymentLE) || 0), 0);
-  
+
   document.getElementById('infoBar').style.display = 'flex';
   document.getElementById('infoText').textContent =
     `إجمالي العمولات المجمَّعة من الفواتير: ${Math.round(totalCommissions).toLocaleString()} LE  |  إجمالي المسحوبات: ${Math.round(totalAdvances).toLocaleString()} LE  |  سعر الصرف المستخدم: $1 = ${usdRate} LE، €1 = ${eurRate} LE`;
-  
+
   renderTable(tableData, month, year);
 }
   // ──────────────────────────────────────────────
